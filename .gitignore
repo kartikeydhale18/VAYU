@@ -1,7 +1,9 @@
 # Planning & Raw Reference Documents
 /.planning/
 *.pdf
-
+/.agents
+/.agent
+/.gsd/
 # Environment Variables & Secrets
 .env
 .env.local

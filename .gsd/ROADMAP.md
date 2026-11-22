@@ -32,7 +32,7 @@ updated: 2026-11-23
 **Requirements:** FR-1, FR-2, NFR-5.1, NFR-5.4
 
 **Plans:**
-- [ ] **Plan 1.1:** Backend Scaffold, PostgreSQL Schema, JWT Auth & Core Constants *(Wave 1)*
+- [x] **Plan 1.1:** Backend Scaffold, PostgreSQL Schema, JWT Auth & Core Constants *(Wave 1)*
 - [ ] **Plan 1.2:** Open-Meteo Client, 2-Decimal Lat/Lon AQI Caching & CPCB NAQI Engine *(Wave 2)*
 - [ ] **Plan 1.3:** Mobile-First React Frontend Scaffold, Auth Views & 90-sec Onboarding Wizard *(Wave 2)*
 - [ ] **Plan 1.4:** Dashboard v0 with Live CPCB NAQI Badge, Severe Smog Mode & Verification *(Wave 3)*
