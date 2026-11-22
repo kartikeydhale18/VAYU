@@ -9,24 +9,22 @@ updated: 2026-11-23T00:15:00+05:30
 **Milestone:** V1 MVP
 **Phase:** 1 - Foundation, Auth & Live CPCB AQI Engine
 **Status:** executing
-**Plan:** 01-02-PLAN.md (Next up)
+**Plan:** 01-03-PLAN.md (Next up)
 
 ## Last Action
 
-- Completed **Plan 1.1**:
-  - Implemented `.gitignore` to protect `.planning/`, `.env`, `.gemini/`, caches, and secrets.
-  - Initialized Git repository with initial clean commit.
-  - Implemented FastAPI backend architecture, Pydantic settings, and official CPCB breakpoints in `core/constants.py`.
-  - Authored PostgreSQL DDL `backend/app/db/schema.sql` covering all entities.
-  - Built JWT auth endpoints (`/register`, `/login`, `/me`) and household profile CRUD endpoints (`/household`, `/household/members`).
-  - Verified route mounting and security hashing/token generation.
-  - Committed as `feat(auth): scaffold backend, postgres schema, cpcb constants, jwt auth and household crud`.
+- Completed **Plan 1.2**:
+  - Implemented deterministic CPCB NAQI sub-index interpolation for PM2.5 and PM10 across all 6 official Indian ranges.
+  - Implemented Open-Meteo async client with 2-decimal (~1.1 km) grid caching in `aqi_cache` with 45-minute TTL.
+  - Added simulated Severe Smog payload for `?demo_smog=true` (PM2.5: 320, NAQI: 435, category: Severe).
+  - Mounted `GET /api/v1/env/aqi` router.
+  - Verified math, demo mode, and route mounting.
+  - Committed as `feat(env): implement cpcb naqi engine, open-meteo integration, 2-decimal cache and severe smog mode`.
 
 ## Next Steps
 
-1. Execute **Plan 1.2**: Implement `env_service.py` with Open-Meteo async client, 2-decimal grid caching, and CPCB NAQI calculation with severe smog trigger.
-2. Execute **Plan 1.3**: Scaffold mobile-first React SPA with Vite, Tailwind CSS, Lucide icons, Auth views, and 90-sec Onboarding wizard.
-3. Execute **Plan 1.4**: Build Dashboard v0 displaying live CPCB NAQI badge, severe smog banner, and run end-to-end integration verification.
+1. Execute **Plan 1.3**: Scaffold mobile-first React SPA with Vite, Tailwind CSS, Lucide icons, Auth views, and 90-sec Onboarding wizard.
+2. Execute **Plan 1.4**: Build Dashboard v0 displaying live CPCB NAQI badge, severe smog banner, and run end-to-end integration verification.
 
 ## Active Decisions
 
