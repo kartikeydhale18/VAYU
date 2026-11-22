@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
 from backend.app.db.database import engine, Base
-from backend.app.routers import auth, household
+from backend.app.routers import auth, household, env
 
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.add_middleware(
 # Mount API Routers
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(household.router, prefix=settings.API_V1_STR)
+app.include_router(env.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/api/health", tags=["Health"])
