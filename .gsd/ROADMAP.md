@@ -27,20 +27,20 @@ updated: 2026-11-23
 ## Phases
 
 ### Phase 1: Foundation, Auth & Live CPCB AQI Engine
-**Status:** 🔄 In Progress
+**Status:** ✅ Complete
 **Objective:** Deliver a working vertical slice where a user signs up, completes household onboarding, and sees live Indian CPCB NAQI + Severe Smog alerts cached by location.
 **Requirements:** FR-1, FR-2, NFR-5.1, NFR-5.4
 
 **Plans:**
 - [x] **Plan 1.1:** Backend Scaffold, PostgreSQL Schema, JWT Auth & Core Constants *(Wave 1)*
 - [x] **Plan 1.2:** Open-Meteo Client, 2-Decimal Lat/Lon AQI Caching & CPCB NAQI Engine *(Wave 2)*
-- [ ] **Plan 1.3:** Mobile-First React Frontend Scaffold, Auth Views & 90-sec Onboarding Wizard *(Wave 2)*
-- [ ] **Plan 1.4:** Dashboard v0 with Live CPCB NAQI Badge, Severe Smog Mode & Verification *(Wave 3)*
+- [x] **Plan 1.3:** Mobile-First React Frontend Scaffold, Auth Views & 90-sec Onboarding Wizard *(Wave 2)*
+- [x] **Plan 1.4:** Dashboard v0 with Live CPCB NAQI Badge, Severe Smog Mode & Verification *(Wave 3)*
 
 ---
 
 ### Phase 2: Deterministic Core (IAQ, Impact Math, Routines & Alternatives)
-**Status:** ⬜ Not Started
+**Status:** 🔄 In Progress
 **Objective:** 100% of the app's math, indoor risk estimation, routine cloning, and product recommendations work locally in pure Python with zero LLM dependency.
 **Depends on:** Phase 1
 **Requirements:** FR-3, FR-4, FR-5, FR-6, NFR-5.6
@@ -92,8 +92,8 @@ updated: 2026-11-23
 
 | Phase | Description | Status | Plans | Complete |
 |-------|-------------|--------|-------|----------|
-| **Phase 1** | Foundation, Auth & Live CPCB AQI Engine | 🔄 In Progress | 0/4 | 0% |
-| **Phase 2** | Deterministic Core (IAQ, Math, Routines) | ⬜ Not Started | 0/3 | 0% |
+| **Phase 1** | Foundation, Auth & Live CPCB AQI Engine | ✅ Complete | 4/4 | 100% |
+| **Phase 2** | Deterministic Core (IAQ, Math, Routines) | 🔄 In Progress | 0/3 | 0% |
 | **Phase 3** | Unified AI Assistant (FAB + Tools) | ⬜ Not Started | 0/2 | 0% |
 | **Phase 4** | Community Layer & Collective Impact | ⬜ Not Started | 0/2 | 0% |
 | **Phase 5** | Hardening, Accessibility & Deploy | ⬜ Not Started | 0/2 | 0% |
