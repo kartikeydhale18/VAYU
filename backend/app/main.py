@@ -4,7 +4,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
 from backend.app.db.database import engine, Base
-from backend.app.routers import auth, household, env, iaq
+from backend.app.models import routine as _routine_models  # noqa: F401
+from backend.app.routers import auth, household, env, iaq, routine
 
 logger = logging.getLogger("vayu")
 
@@ -57,6 +58,7 @@ app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(household.router, prefix=settings.API_V1_STR)
 app.include_router(env.router, prefix=settings.API_V1_STR)
 app.include_router(iaq.router, prefix=settings.API_V1_STR)
+app.include_router(routine.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/api/health", tags=["Health"])

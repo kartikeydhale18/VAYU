@@ -2,13 +2,7 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ShieldAlert, CheckCircle, AlertTriangle, Clock, Wind, Wifi, WifiOff } from 'lucide-react';
 import { DashboardTab } from './Navbar';
-
-interface HourlyPoint {
-  time: string;
-  pm25: number;
-  pm10: number;
-  predicted_naqi: number;
-}
+import { findSafestTwoHourWindow, HourlyPoint } from '../utils/aqi';
 
 interface HeroAQIProps {
   city: string;
@@ -52,31 +46,24 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
   const scheme = useMemo(() => getAQIScheme(naqi), [naqi]);
   const StatusIcon = scheme.Icon;
 
-  const safestWindow = useMemo(() => {
-    if (!hourlyForecast || hourlyForecast.length < 2) {
-      return { startIdx: -1, label: '14:00 – 16:00', avgPm25: Math.round(pm25 * 0.75) };
-    }
-    let bestIdx = 0;
-    let bestAvg = Infinity;
-    for (let i = 0; i < Math.min(hourlyForecast.length - 1, 23); i++) {
-      const avg = (hourlyForecast[i].pm25 + hourlyForecast[i + 1].pm25) / 2;
-      if (avg < bestAvg) { bestAvg = avg; bestIdx = i; }
-    }
-    return {
-      startIdx: bestIdx,
-      label: `${hourlyForecast[bestIdx]?.time || '14:00'} – ${hourlyForecast[bestIdx + 1]?.time || '16:00'}`,
-      avgPm25: Math.round(bestAvg),
-    };
-  }, [hourlyForecast, pm25]);
+  const safestWindow = useMemo(
+    () => findSafestTwoHourWindow(hourlyForecast),
+    [hourlyForecast]
+  );
 
   const chartPoints = (hourlyForecast || []).slice(0, 24);
   const maxChartPm25 = Math.max(...chartPoints.map((p) => p.pm25), pm25, 50);
 
   const stats = [
     { value: String(naqi), unit: null, label: `CPCB NAQI`, accent: scheme.num },
-    { value: String(Math.round(pm25)), unit: 'µg/m³', label: 'Live PM2.5', accent: 'text-slate-900 dark:text-white' },
-    { value: String(Math.round(pm10)), unit: 'µg/m³', label: 'Live PM10', accent: 'text-slate-900 dark:text-white' },
-    { value: safestWindow.label.split(' – ')[0], unit: null, label: 'Best window start', accent: 'text-teal-600 dark:text-teal-300' },
+    { value: String(Math.round(pm25)), unit: 'µg/m³', label: isStale ? 'Last known PM2.5' : 'Live PM2.5', accent: 'text-slate-900 dark:text-white' },
+    { value: String(Math.round(pm10)), unit: 'µg/m³', label: isStale ? 'Last known PM10' : 'Live PM10', accent: 'text-slate-900 dark:text-white' },
+    {
+      value: safestWindow ? safestWindow.startTime : '—',
+      unit: null,
+      label: safestWindow ? 'Best window start' : 'Forecast unavailable',
+      accent: 'text-teal-600 dark:text-teal-300',
+    },
     { value: dominantPollutant, unit: null, label: 'Dominant pollutant', accent: 'text-slate-900 dark:text-white' },
   ];
 
@@ -134,7 +121,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
             </h1>
 
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg">
-              {healthImpact} Live CPCB sub-indices from Open-Meteo atmospheric data
+              {healthImpact} {isStale ? 'Cached/fallback' : 'Live'} CPCB sub-indices from Open-Meteo atmospheric data
               for <span className="font-mono text-slate-800 dark:text-slate-200">{pinCode}</span>.
             </p>
 
@@ -169,7 +156,15 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
             <div className="inline-flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-lg bg-slate-950 dark:bg-black/60 border border-slate-800 dark:border-white/[0.08] font-mono text-xs text-slate-300">
               <span className="text-teal-400">$</span>
               <span>vayu --pin {pinCode} --pm25 {Math.round(pm25)} --pm10 {Math.round(pm10)}</span>
-              <span className="px-1.5 py-0.5 rounded bg-teal-500/20 border border-teal-500/30 text-teal-300 text-[10px]">LIVE</span>
+              <span
+                className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                  isStale
+                    ? 'bg-amber-500/20 border-amber-500/30 text-amber-300'
+                    : 'bg-teal-500/20 border-teal-500/30 text-teal-300'
+                }`}
+              >
+                {isStale ? 'STALE' : 'LIVE'}
+              </span>
             </div>
           </div>
 
@@ -196,7 +191,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
                   {chartPoints.map((pt, idx) => {
                     const heightPct = Math.max(10, Math.round((pt.pm25 / maxChartPm25) * 100));
                     const isSafeWindow =
-                      safestWindow.startIdx >= 0 &&
+                      safestWindow !== null &&
                       (idx === safestWindow.startIdx || idx === safestWindow.startIdx + 1);
 
                     let barColor = 'bg-slate-300 dark:bg-white/10';
@@ -231,7 +226,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
                   Safest 2-hr window
                 </span>
                 <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
-                  {safestWindow.label}
+                  {safestWindow ? safestWindow.label : 'Unavailable'}
                 </span>
               </div>
             </div>

@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     
     # External APIs
     GEMINI_API_KEY: str = ""
+    OPEN_METEO_AQI_URL: str = "https://air-quality-api.open-meteo.com/v1/air-quality"
     OPEN_METEO_TIMEOUT_SECONDS: float = 5.0
     AQI_CACHE_TTL_MINUTES: int = 45
     DEMO_SMOG_ENABLED: bool = True

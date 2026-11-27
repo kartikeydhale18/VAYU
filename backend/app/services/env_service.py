@@ -198,7 +198,7 @@ async def get_live_aqi(
 
     # 3. Call Open-Meteo Air Quality API
     url = (
-        f"https://air-quality-api.open-meteo.com/v1/air-quality?"
+        f"{settings.OPEN_METEO_AQI_URL}?"
         f"latitude={grid_lat}&longitude={grid_lon}"
         f"&current=pm10,pm2_5,nitrogen_dioxide"
         f"&hourly=pm2_5,pm10&forecast_days=2"

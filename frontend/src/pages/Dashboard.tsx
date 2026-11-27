@@ -207,26 +207,42 @@ export const Dashboard: React.FC = () => {
         )}
 
         {/* TAB 2: BODY & INVERSION AWARENESS */}
-        {activeTab === 'health' && aqiData && (
+        {activeTab === 'health' && (
           <div className="space-y-6">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-950 dark:text-white">
                 Body Impact &amp; Winter Inversion
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
-                Physiological effects of {Math.round(aqiData.raw_pollutants?.pm2_5 ?? 45)} µg/m³
-                PM2.5 and today&apos;s safest outdoor dispersion window.
+                {aqiData
+                  ? `Physiological effects of ${Math.round(aqiData.raw_pollutants?.pm2_5 ?? 45)} µg/m³ PM2.5 and today's safest outdoor dispersion window.`
+                  : 'Physiological effects of PM2.5 exposure and daily outdoor dispersion guidance.'}
               </p>
             </div>
-            <AwarenessSection
-              naqi={aqiData.cpcb_naqi}
-              category={aqiData.category}
-              pm25={Number(aqiData.raw_pollutants?.pm2_5 ?? 45)}
-              hourlyForecast={aqiData.hourly_forecast || []}
-              familyMembers={household?.family_members || []}
-              isAuthenticated={isAuthenticated}
-              onPromptAuth={(reason) => setAuthModalReason(reason)}
-            />
+
+            {aqiLoading ? (
+              <div className="h-72 rounded-2xl bg-slate-200 dark:bg-[#12151E] border border-slate-200 dark:border-white/10 animate-pulse" />
+            ) : aqiData ? (
+              <AwarenessSection
+                naqi={aqiData.cpcb_naqi}
+                category={aqiData.category}
+                pm25={Number(aqiData.raw_pollutants?.pm2_5 ?? 45)}
+                hourlyForecast={aqiData.hourly_forecast || []}
+                familyMembers={household?.family_members || []}
+                isAuthenticated={isAuthenticated}
+                onPromptAuth={(reason) => setAuthModalReason(reason)}
+              />
+            ) : (
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/10 p-6 space-y-2">
+                <div className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                  Live AQI data unavailable
+                </div>
+                <p className="text-xs text-amber-700 dark:text-amber-200/80 leading-relaxed">
+                  Unable to load live PM2.5 or hourly forecast data. Start the backend server or toggle{' '}
+                  <span className="font-semibold">Sim Smog</span> to preview physiological impact cards.
+                </p>
+              </div>
+            )}
           </div>
         )}
 

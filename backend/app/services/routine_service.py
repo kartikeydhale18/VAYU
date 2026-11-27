@@ -1,0 +1,296 @@
+"""
+Deterministic Routine Engine:
+- Lowest-PM2.5 2-hour window finder
+- Idempotent Base -> Daily routine cloning
+- Severe Smog (NAQI > 400) automatic task overrides
+- Task completion / swap logging + 7-day weekly impact aggregation
+"""
+
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+from sqlalchemy import func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.future import select
+
+from backend.app.models.routine import ActionLog, BaseRoutine, DailyRoutine
+from backend.app.models.user import Household
+from backend.app.services.impact_service import (
+    calculate_cigarette_equivalents,
+    calculate_commute_co2_saved_kg,
+    calculate_inr_saved,
+)
+
+
+def _add_one_hour(time_str: str) -> str:
+    parts = time_str.strip().split(":")
+    if len(parts) != 2 or not parts[0].isdigit():
+        return time_str
+    next_hr = (int(parts[0]) + 1) % 24
+    return f"{next_hr:02d}:{parts[1]}"
+
+
+def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) -> Optional[Dict[str, Any]]:
+    """
+    Find the lowest-PM2.5 consecutive 2-hour window from hourly forecast.
+    Returns None when insufficient forecast points (< 2) exist.
+    """
+    if not hourly_forecast or len(hourly_forecast) < 2:
+        return None
+
+    best_idx = 0
+    best_avg = float("inf")
+    limit = min(len(hourly_forecast) - 1, 23)
+
+    for idx in range(limit):
+        p1 = float(hourly_forecast[idx].get("pm25", 0.0))
+        p2 = float(hourly_forecast[idx + 1].get("pm25", 0.0))
+        avg = (p1 + p2) / 2.0
+        if avg < best_avg:
+            best_avg = avg
+            best_idx = idx
+
+    start_time = str(hourly_forecast[best_idx].get("time", "14:00"))
+    end_time = (
+        str(hourly_forecast[best_idx + 2]["time"])
+        if best_idx + 2 < len(hourly_forecast)
+        else _add_one_hour(str(hourly_forecast[best_idx + 1].get("time", "15:00")))
+    )
+
+    return {
+        "start_time": start_time,
+        "end_time": end_time,
+        "label": f"{start_time} – {end_time}",
+        "avg_pm25": round(best_avg, 1),
+    }
+
+
+def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict[str, Any]]:
+    """Generate default Indian household base tasks with deterministic impact estimates."""
+    commute_co2 = calculate_commute_co2_saved_kg("petrol_car", "metro_per_pkm", 10.0, occupancy=1)
+    commute_inr = calculate_inr_saved("petrol_car", "metro_per_pkm", 10.0)
+    n95_cig = round(
+        max(0.0, calculate_cigarette_equivalents(120.0, "none") - calculate_cigarette_equivalents(120.0, "fitted_n95_ffp2")),
+        2,
+    )
+    city_label = household.city if household else "Home"
+
+    return [
+        {
+            "task_id": "morning_walk",
+            "time_slot": "06:30 – 07:30",
+            "task_title": "Morning Walk / Outdoor Exercise",
+            "is_indoor": False,
+            "default_alternative": "Shift to afternoon dispersion window or indoor stretching",
+            "status": "pending",
+            "is_smog_adapted": False,
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 0.0, "cigarettes_avoided": n95_cig},
+        },
+        {
+            "task_id": "daily_commute",
+            "time_slot": "08:45 – 09:30",
+            "task_title": f"{city_label} Daily Commute (10 km)",
+            "is_indoor": False,
+            "default_alternative": "Metro / AC Bus + Fitted N95 mask",
+            "status": "pending",
+            "is_smog_adapted": False,
+            "impact_factor": {"co2_saved_kg": commute_co2, "inr_saved": commute_inr, "cigarettes_avoided": n95_cig},
+        },
+        {
+            "task_id": "kitchen_tadka",
+            "time_slot": "12:30 – 13:15",
+            "task_title": "Lunch Cooking & Tadka",
+            "is_indoor": True,
+            "default_alternative": "Run kitchen exhaust fan + cover pan during tadka",
+            "status": "pending",
+            "is_smog_adapted": False,
+            "impact_factor": {"co2_saved_kg": 0.15, "inr_saved": 10.0, "cigarettes_avoided": 0.8},
+        },
+        {
+            "task_id": "home_ventilation",
+            "time_slot": "14:00 – 16:00",
+            "task_title": "Cross-Ventilate Living Room",
+            "is_indoor": True,
+            "default_alternative": "Open windows only during lowest-PM2.5 2-hr window",
+            "status": "pending",
+            "is_smog_adapted": False,
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 25.0, "cigarettes_avoided": 1.1},
+        },
+        {
+            "task_id": "evening_indoor_sweep",
+            "time_slot": "19:30 – 20:00",
+            "task_title": "Floor Cleaning & Evening Air Check",
+            "is_indoor": True,
+            "default_alternative": "Wet-mop floors instead of dry broom; skip mosquito coils",
+            "status": "pending",
+            "is_smog_adapted": False,
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 15.0, "cigarettes_avoided": 1.5},
+        },
+    ]
+
+
+def apply_smog_overrides(
+    tasks: List[Dict[str, Any]],
+    naqi: int,
+    safest_window: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Deterministically adapt tasks when Severe Smog (NAQI > 400) or poor air hits,
+    shifting ventilation to the safest 2-hr window and adapting outdoor exercise.
+    """
+    adapted = deepcopy(tasks)
+    is_severe = naqi > 400
+
+    for task in adapted:
+        if task.get("task_id") == "home_ventilation" and safest_window:
+            task["time_slot"] = safest_window["label"]
+
+        if is_severe and not task.get("is_indoor", False):
+            task["is_smog_adapted"] = True
+            if task.get("task_id") == "morning_walk":
+                task["task_title"] = "Indoor Yoga / Stretching (Smog Override)"
+                task["is_indoor"] = True
+                task["time_slot"] = safest_window["label"] if safest_window else "Indoors"
+            else:
+                task["default_alternative"] = (
+                    f"[SEVERE SMOG NAQI {naqi}] Mandatory fitted N95 + shift to {safest_window['label']}"
+                    if safest_window
+                    else f"[SEVERE SMOG NAQI {naqi}] Mandatory fitted N95 or WFH swap"
+                )
+
+    return adapted
+
+
+async def get_or_create_daily_routine(
+    db: AsyncSession,
+    household: Household,
+    routine_date: date,
+    naqi: int,
+    hourly_forecast: List[Dict[str, Any]] | None = None,
+) -> DailyRoutine:
+    """Idempotently clone base_routines into daily_routines for (household_id, date)."""
+    existing_res = await db.execute(
+        select(DailyRoutine).where(
+            DailyRoutine.household_id == household.id,
+            DailyRoutine.date == routine_date,
+        )
+    )
+    existing = existing_res.scalar_one_or_none()
+    if existing:
+        return existing
+
+    base_res = await db.execute(
+        select(BaseRoutine).where(BaseRoutine.household_id == household.id)
+    )
+    base_rows = base_res.scalars().all()
+
+    if not base_rows:
+        default_tasks = build_default_base_tasks(household)
+        for t in default_tasks:
+            db.add(
+                BaseRoutine(
+                    household_id=household.id,
+                    time_slot=t["time_slot"],
+                    task_title=t["task_title"],
+                    is_indoor=t["is_indoor"],
+                    default_alternative=t["default_alternative"],
+                    impact_factor=t["impact_factor"],
+                )
+            )
+        await db.flush()
+        tasks_to_clone = default_tasks
+    else:
+        tasks_to_clone = [
+            {
+                "task_id": str(row.id),
+                "time_slot": row.time_slot,
+                "task_title": row.task_title,
+                "is_indoor": row.is_indoor,
+                "default_alternative": row.default_alternative,
+                "status": "pending",
+                "is_smog_adapted": False,
+                "impact_factor": row.impact_factor or {},
+            }
+            for row in base_rows
+        ]
+
+    safest = find_safest_two_hour_window(hourly_forecast)
+    adapted_tasks = apply_smog_overrides(tasks_to_clone, naqi=naqi, safest_window=safest)
+
+    daily = DailyRoutine(
+        household_id=household.id,
+        date=routine_date,
+        tasks=adapted_tasks,
+    )
+    db.add(daily)
+    await db.commit()
+    await db.refresh(daily)
+    return daily
+
+
+async def perform_task_action(
+    db: AsyncSession,
+    household_id: str,
+    routine_date: date,
+    task_id: str,
+    action: str,
+    chosen_alternative: Optional[str] = None,
+) -> Optional[DailyRoutine]:
+    """Mark a task 'done' or 'swapped' in daily_routines and record an ActionLog entry."""
+    res = await db.execute(
+        select(DailyRoutine).where(
+            DailyRoutine.household_id == household_id,
+            DailyRoutine.date == routine_date,
+        )
+    )
+    daily = res.scalar_one_or_none()
+    if not daily:
+        return None
+
+    updated_tasks = deepcopy(daily.tasks or [])
+    matched_task: Optional[Dict[str, Any]] = None
+    for task in updated_tasks:
+        if task.get("task_id") == task_id:
+            task["status"] = "done" if action == "done" else "swapped"
+            if chosen_alternative:
+                task["chosen_alternative"] = chosen_alternative
+            matched_task = task
+            break
+
+    if not matched_task:
+        return None
+
+    daily.tasks = updated_tasks
+    impact = matched_task.get("impact_factor") or {}
+    log = ActionLog(
+        household_id=household_id,
+        task_title=matched_task.get("task_title", task_id),
+        chosen_alternative=chosen_alternative or matched_task.get("default_alternative"),
+        co2_saved_kg=float(impact.get("co2_saved_kg", 0.0)),
+        inr_saved=float(impact.get("inr_saved", 0.0)),
+        cigarettes_avoided=float(impact.get("cigarettes_avoided", 0.0)),
+    )
+    db.add(log)
+    await db.commit()
+    await db.refresh(daily)
+    return daily
+
+
+async def get_weekly_impact(db: AsyncSession, household_id: str) -> Dict[str, Any]:
+    """Aggregate 7-day CO2, INR savings, cigarettes avoided, and action count."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    res = await db.execute(
+        select(
+            func.coalesce(func.sum(ActionLog.co2_saved_kg), 0.0),
+            func.coalesce(func.sum(ActionLog.inr_saved), 0.0),
+            func.coalesce(func.sum(ActionLog.cigarettes_avoided), 0.0),
+            func.count(ActionLog.id),
+        ).where(ActionLog.household_id == household_id, ActionLog.created_at >= cutoff)
+    )
+    co2, inr, cigs, count = res.one()
+    return {
+        "co2_saved_kg": round(float(co2), 2),
+        "inr_saved": round(float(inr), 2),
+        "cigarettes_avoided": round(float(cigs), 2),
+        "total_actions": int(count),
+    }

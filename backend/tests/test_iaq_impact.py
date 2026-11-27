@@ -59,6 +59,8 @@ def test_all_five_impact_formulas():
     # 4. Purifier ACH
     assert calculate_purifier_ach(270.0, 45.0) == 6.0
     assert calculate_purifier_ach(270.0, 0.0) == 0.0
+    with pytest.raises(ValueError):
+        calculate_purifier_ach(1e308, 1e-308)
 
     # 5. INR Saved
     assert calculate_inr_saved("petrol_car", "metro_per_pkm", 10.0) == 70.0
@@ -88,3 +90,17 @@ async def test_iaq_endpoints(client):
     body = preview.json()
     assert body["co2_saved_kg"] == 1.42
     assert body["inr_saved"] == 70.0
+
+    # Unsupported commute mode typo must be rejected with 422
+    bad_commute = await client.post(
+        "/api/v1/iaq/impact-preview",
+        json={"from_commute": "petrol_car", "to_commute": "metor_per_pkm", "distance_km": 10.0},
+    )
+    assert bad_commute.status_code == 422
+
+    # Overflow inputs must be rejected with 422
+    overflow = await client.post(
+        "/api/v1/iaq/impact-preview",
+        json={"purifier_cadr": 1e308, "room_volume_m3": 1e-308},
+    )
+    assert overflow.status_code == 422

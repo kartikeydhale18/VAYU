@@ -7,6 +7,7 @@ Deterministic Impact Math Engine:
 5. INR (Rs.) Cost Savings
 """
 
+import math
 from typing import Any, Dict
 from backend.app.core.constants import (
     BERKELEY_EARTH_CIGARETTE_PM25_FACTOR,
@@ -80,9 +81,14 @@ def calculate_commute_co2_saved_kg(
 
 def calculate_purifier_ach(purifier_cadr_m3_hr: float, room_volume_m3: float) -> float:
     """Formula 4: Air Changes per Hour (ACH) = CADR / room volume."""
+    if not (math.isfinite(purifier_cadr_m3_hr) and math.isfinite(room_volume_m3)):
+        raise ValueError("Purifier CADR and room volume must be finite numbers.")
     if purifier_cadr_m3_hr <= 0 or room_volume_m3 <= 0:
         return 0.0
-    return round(purifier_cadr_m3_hr / room_volume_m3, 2)
+    ach = purifier_cadr_m3_hr / room_volume_m3
+    if not math.isfinite(ach):
+        raise ValueError("Calculated ACH overflows finite JSON range.")
+    return round(ach, 2)
 
 
 def calculate_inr_saved(

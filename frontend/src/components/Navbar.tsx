@@ -211,6 +211,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             <MapPin className="h-3.5 w-3.5 text-teal-500 shrink-0" />
             {!isAuthenticated ? (
               <select
+                aria-label="Select city"
                 value={selectedCity.name}
                 onChange={(e) => {
                   const found = cities.find((c) => c.name === e.target.value);

@@ -10,12 +10,7 @@ import {
   Info,
 } from 'lucide-react';
 
-interface HourlyPoint {
-  time: string;
-  pm25: number;
-  pm10: number;
-  predicted_naqi: number;
-}
+import { findSafestTwoHourWindow, HourlyPoint } from '../utils/aqi';
 
 interface FamilyMember {
   label: string;
@@ -46,24 +41,10 @@ export const AwarenessSection: React.FC<AwarenessSectionProps> = ({
 }) => {
   const [activeOrgan, setActiveOrgan] = useState<OrganKey>('lungs');
 
-  const safestWindow = useMemo(() => {
-    if (!hourlyForecast || hourlyForecast.length < 2) {
-      return { label: '14:00 – 16:00', avgPm25: Math.round(pm25 * 0.75) };
-    }
-    let bestIdx = 0;
-    let bestAvg = Infinity;
-    for (let i = 0; i < Math.min(hourlyForecast.length - 1, 23); i++) {
-      const avg = (hourlyForecast[i].pm25 + hourlyForecast[i + 1].pm25) / 2;
-      if (avg < bestAvg) {
-        bestAvg = avg;
-        bestIdx = i;
-      }
-    }
-    return {
-      label: `${hourlyForecast[bestIdx]?.time || '14:00'} – ${hourlyForecast[bestIdx + 1]?.time || '16:00'}`,
-      avgPm25: Math.round(bestAvg),
-    };
-  }, [hourlyForecast, pm25]);
+  const safestWindow = useMemo(
+    () => findSafestTwoHourWindow(hourlyForecast),
+    [hourlyForecast]
+  );
 
   const vulnerabilityNote = useMemo(() => {
     if (!isAuthenticated || familyMembers.length === 0) return null;
@@ -72,18 +53,25 @@ export const AwarenessSection: React.FC<AwarenessSectionProps> = ({
     );
     const hasAsthma = familyMembers.some((m) => m.sensitivities?.includes('asthma'));
     const hasSenior = familyMembers.some((m) => m.age_group === 'senior_60_plus');
+    const windowAdvice = safestWindow
+      ? `strictly to ${safestWindow.label}`
+      : 'until live hourly forecast data is available';
 
     if (hasAsthma) {
-      return `Asthma Alert: Keep rescue inhalers accessible and restrict outdoor time strictly to ${safestWindow.label}.`;
+      return `Asthma Alert: Keep rescue inhalers accessible and restrict outdoor time ${windowAdvice}.`;
     }
     if (hasInfantOrChild) {
-      return `Children breathe 2x faster than adults per kg of body weight — keep outdoor play inside ${safestWindow.label}.`;
+      return safestWindow
+        ? `Children breathe 2x faster than adults per kg of body weight — keep outdoor play inside ${safestWindow.label}.`
+        : 'Children breathe 2x faster than adults per kg of body weight — limit outdoor play while forecast data is unavailable.';
     }
     if (hasSenior) {
-      return `Senior Priority: Avoid early morning walks; shift light outdoor movement to ${safestWindow.label}.`;
+      return safestWindow
+        ? `Senior Priority: Avoid early morning walks; shift light outdoor movement to ${safestWindow.label}.`
+        : 'Senior Priority: Avoid early morning walks until live hourly forecast data is available.';
     }
     return null;
-  }, [isAuthenticated, familyMembers, safestWindow.label]);
+  }, [isAuthenticated, familyMembers, safestWindow]);
 
   const isElevated = naqi > 100;
   const isHighOrSevere = naqi > 200;
@@ -226,12 +214,14 @@ export const AwarenessSection: React.FC<AwarenessSectionProps> = ({
                   Safest Outdoor Window
                 </span>
                 <span className="text-[11px] text-teal-700 dark:text-teal-300">
-                  Lowest forecast PM2.5 (~{safestWindow.avgPm25} µg/m³)
+                  {safestWindow
+                    ? `Lowest forecast PM2.5 (~${safestWindow.avgPm25} µg/m³)`
+                    : 'Hourly forecast data unavailable'}
                 </span>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-lg bg-white border border-teal-200 text-teal-800 dark:bg-[#07080C] dark:border-teal-400/30 text-xs font-mono font-bold dark:text-teal-300 shrink-0">
-              {safestWindow.label}
+              {safestWindow ? safestWindow.label : 'Unavailable'}
             </span>
           </div>
 

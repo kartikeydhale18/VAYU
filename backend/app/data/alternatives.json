@@ -1,0 +1,282 @@
+[
+  {
+    "id": "mask_3m_9504",
+    "name": "3M 9504IN / Venus V-4400 N95 Mask (Pack of 5)",
+    "category": "masks",
+    "budget_tier": "budget",
+    "cost_inr_min": 250,
+    "cost_inr_max": 450,
+    "impact_summary": "Filters ~85–95% PM2.5 when fitted properly over nose bridge",
+    "caveat": "Replace after 30–40 hrs of heavy smog use or when straps loosen; avoid valve masks indoors"
+  },
+  {
+    "id": "mask_karam_ffp2",
+    "name": "Karam / Honeywell FFP2 S Respirator",
+    "category": "masks",
+    "budget_tier": "budget",
+    "cost_inr_min": 180,
+    "cost_inr_max": 350,
+    "impact_summary": "BIS/EN149 certified particulate seal for daily 2-wheeler & bus commutes",
+    "caveat": "Facial hair breaks the seal; check fit before main-road walks"
+  },
+  {
+    "id": "mask_vogmask_reusable",
+    "name": "Vogmask / Cambridge N99 Reusable Mask",
+    "category": "masks",
+    "budget_tier": "mid",
+    "cost_inr_min": 1800,
+    "cost_inr_max": 2800,
+    "impact_summary": "Washable outer shell with N99-grade filter for 3–6 months",
+    "caveat": "Inner filter degrades in high humidity; not machine washable"
+  },
+  {
+    "id": "mask_respro_sport",
+    "name": "Respro / Dettol Si+ Active Commuter Mask",
+    "category": "masks",
+    "budget_tier": "premium",
+    "cost_inr_min": 3200,
+    "cost_inr_max": 5500,
+    "impact_summary": "Low breathing resistance for brisk walking and cycling",
+    "caveat": "Replacement filter cartridges add recurring cost"
+  },
+  {
+    "id": "purifier_diy_crbox",
+    "name": "DIY Box-Fan + MERV-13 / HEPA-13 Filter Cube",
+    "category": "purifiers_diy",
+    "budget_tier": "budget",
+    "cost_inr_min": 1400,
+    "cost_inr_max": 2200,
+    "impact_summary": "Delivers 200+ m³/hr CADR at 1/4th the price of branded purifiers",
+    "caveat": "Noisy at max fan speed; tape edges tightly so air passes through filter only"
+  },
+  {
+    "id": "purifier_mi_4_lite",
+    "name": "Xiaomi Smart Air Purifier 4 Lite (CADR 360 m³/hr)",
+    "category": "purifiers_diy",
+    "budget_tier": "mid",
+    "cost_inr_min": 9500,
+    "cost_inr_max": 12000,
+    "impact_summary": "True HEPA-13 filtration achieving ~8 ACH in a standard 45 m³ Indian bedroom",
+    "caveat": "Replacement filters cost ₹2,000–₹2,500 every 6–9 months in severe winters"
+  },
+  {
+    "id": "purifier_coway_150",
+    "name": "Coway AirMega 150 (AP-1019C)",
+    "category": "purifiers_diy",
+    "budget_tier": "mid",
+    "cost_inr_min": 13500,
+    "cost_inr_max": 16500,
+    "impact_summary": "Green True HEPA filter with long 8,500-hr filter life",
+    "caveat": "No Wi-Fi/app control; keep doors closed while running"
+  },
+  {
+    "id": "purifier_philips_ac1215",
+    "name": "Philips AC1215/20 VitaShield HEPA Purifier",
+    "category": "purifiers_diy",
+    "budget_tier": "mid",
+    "cost_inr_min": 10500,
+    "cost_inr_max": 13500,
+    "impact_summary": "Quiet NightSense mode suitable for infants and seniors",
+    "caveat": "Best for rooms under 350 sq ft; pre-filter needs weekly vacuuming"
+  },
+  {
+    "id": "purifier_dyson_tp10",
+    "name": "Dyson Purifier Cool Gen1 (TP10)",
+    "category": "purifiers_diy",
+    "budget_tier": "premium",
+    "cost_inr_min": 32000,
+    "cost_inr_max": 39900,
+    "impact_summary": "Sealed HEPA H13 + activated carbon + oscillation fan",
+    "caveat": "Lower CADR per rupee than Coway/Xiaomi; high filter replacement cost"
+  },
+  {
+    "id": "purifier_sharp_fpf40",
+    "name": "Sharp FP-F40E-W Dual HEPA + Carbon",
+    "category": "purifiers_diy",
+    "budget_tier": "mid",
+    "cost_inr_min": 11500,
+    "cost_inr_max": 14500,
+    "impact_summary": "Effective for bedroom PM2.5 + cooking odor reduction",
+    "caveat": "Keep ionizer mode off if household has severe asthma triggers"
+  },
+  {
+    "id": "commute_metro_card",
+    "name": "City Metro / NCMC Smart Card Swap",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 20,
+    "cost_inr_max": 60,
+    "impact_summary": "Cuts commute CO₂ from 150 g/km (car) to ~8 g/pkm and saves ₹50–₹90/trip",
+    "caveat": "Wear N95 during last-mile walk/auto from station to office"
+  },
+  {
+    "id": "commute_ac_bus",
+    "name": "AC Electric / CNG City Bus Pass",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 15,
+    "cost_inr_max": 50,
+    "impact_summary": "~20 g CO₂/pkm vs 150 g/km for solo petrol cars",
+    "caveat": "Non-AC buses pull road dust; prefer AC bus or N95 mask at bus stops"
+  },
+  {
+    "id": "commute_carpool",
+    "name": "3-Person Office Carpool (QuickRide / sRide)",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 40,
+    "cost_inr_max": 100,
+    "impact_summary": "Divides tailpipe CO₂ and fuel cost by 3x immediately",
+    "caveat": "Set car AC to Recirculate mode in heavy traffic"
+  },
+  {
+    "id": "commute_ev_2w",
+    "name": "Electric Scooter (Ather / Ola / Bajaj Chetak)",
+    "category": "commute",
+    "budget_tier": "mid",
+    "cost_inr_min": 95000,
+    "cost_inr_max": 145000,
+    "impact_summary": "Zero tailpipe emissions; ~17.5 g CO₂/km on Indian grid and ~₹0.6/km",
+    "caveat": "Rider still inhales ambient road PM2.5 — pair with fitted N95"
+  },
+  {
+    "id": "commute_bicycle_park",
+    "name": "Afternoon / Park-Route Bicycle Commute",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 4500,
+    "cost_inr_max": 12000,
+    "impact_summary": "Zero tailpipe CO₂ and zero fuel spend",
+    "caveat": "Avoid cycling when CPCB NAQI > 200 due to 2.7 m³/hr deep inhalation rate"
+  },
+  {
+    "id": "commute_wfh_shift",
+    "name": "Hybrid / Severe-Smog WFH Day Swap",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 0,
+    "cost_inr_max": 0,
+    "impact_summary": "Saves 100% of daily commute CO₂, fuel cost, and traffic PM2.5 dose",
+    "caveat": "Requires employer WFH flexibility on NAQI > 300 days"
+  },
+  {
+    "id": "kitchen_exhaust_fan",
+    "name": "6-Inch Kitchen Exhaust Fan (Bajaj / Havells)",
+    "category": "kitchen_indoor",
+    "budget_tier": "budget",
+    "cost_inr_min": 1100,
+    "cost_inr_max": 1800,
+    "impact_summary": "Vents Indian tadka & frying PM2.5 spikes before they spread to bedrooms",
+    "caveat": "Keep a window slightly cracked on opposite side for makeup air"
+  },
+  {
+    "id": "kitchen_induction",
+    "name": "2000W Induction Cooktop (Prestige / Philips)",
+    "category": "kitchen_indoor",
+    "budget_tier": "budget",
+    "cost_inr_min": 1800,
+    "cost_inr_max": 3500,
+    "impact_summary": "Eliminates indoor NO₂ & CO from LPG flames during tea/boiling",
+    "caveat": "Requires flat-bottom induction-compatible cookware"
+  },
+  {
+    "id": "kitchen_chimney",
+    "name": "Baffle-Filter Kitchen Chimney (1000+ m³/hr)",
+    "category": "kitchen_indoor",
+    "budget_tier": "mid",
+    "cost_inr_min": 7500,
+    "cost_inr_max": 16000,
+    "impact_summary": "Captures heavy oil smoke and spice aerosols directly above stove",
+    "caveat": "Must be ducted outdoors; recirculating mode does not remove NO₂"
+  },
+  {
+    "id": "kitchen_oil_lid",
+    "name": "Covered-Pan Tadka + Low-Smoke Oil Habit",
+    "category": "kitchen_indoor",
+    "budget_tier": "budget",
+    "cost_inr_min": 0,
+    "cost_inr_max": 0,
+    "impact_summary": "Reduces ultrafine oil-mist PM2.5 bursts by 30–40% at ₹0 cost",
+    "caveat": "Use exhaust fan simultaneously for best results"
+  },
+  {
+    "id": "indoor_stop_coils",
+    "name": "Replace Mosquito Coils with Liquid Vaporizer / Net",
+    "category": "kitchen_indoor",
+    "budget_tier": "budget",
+    "cost_inr_min": 90,
+    "cost_inr_max": 350,
+    "impact_summary": "1 burning mosquito coil emits PM2.5 equivalent to dozens of cigarettes in a closed room",
+    "caveat": "Window mesh net is zero-chemical and zero-emission"
+  },
+  {
+    "id": "indoor_stop_agarbatti",
+    "name": "Unlit Camphor / Essential Oil Diffuser Swap",
+    "category": "kitchen_indoor",
+    "budget_tier": "budget",
+    "cost_inr_min": 0,
+    "cost_inr_max": 400,
+    "impact_summary": "Eliminates concentrated indoor smoke from agarbatti/dhoop sticks",
+    "caveat": "If lighting incense, keep balcony door open for 15 minutes"
+  },
+  {
+    "id": "cleaning_wet_mop",
+    "name": "Microfiber Wet-Mop Instead of Dry Broom",
+    "category": "cleaning",
+    "budget_tier": "budget",
+    "cost_inr_min": 250,
+    "cost_inr_max": 700,
+    "impact_summary": "Traps settled PM2.5/PM10 floor dust instead of tossing it back into breathing height",
+    "caveat": "Rinse mop pad after every room"
+  },
+  {
+    "id": "cleaning_door_seal",
+    "name": "Foam Door-Gap Weather Stripping Tape",
+    "category": "cleaning",
+    "budget_tier": "budget",
+    "cost_inr_min": 180,
+    "cost_inr_max": 400,
+    "impact_summary": "Blocks corridor & main-road smog seepage under main doors overnight",
+    "caveat": "Still open windows briefly during the 2-hr afternoon dispersion window"
+  },
+  {
+    "id": "cleaning_hepa_vac",
+    "name": "HEPA-Filtered Bagless Vacuum Cleaner",
+    "category": "cleaning",
+    "budget_tier": "mid",
+    "cost_inr_min": 5500,
+    "cost_inr_max": 12000,
+    "impact_summary": "Removes trapped dust from curtains, mattresses, and sofas without exhaust blowback",
+    "caveat": "Empty dustbin outdoors while wearing a mask"
+  },
+  {
+    "id": "cleaning_damp_doormat",
+    "name": "Shoes-Off Entryway + Damp Coir Doormat",
+    "category": "cleaning",
+    "budget_tier": "budget",
+    "cost_inr_min": 0,
+    "cost_inr_max": 250,
+    "impact_summary": "Stops heavy metals and road dust tracked in on shoe soles",
+    "caveat": "Wash doormat weekly"
+  },
+  {
+    "id": "health_saline_rinse",
+    "name": "Isotonic Saline Nasal Spray / Jal Neti",
+    "category": "health",
+    "budget_tier": "budget",
+    "cost_inr_min": 80,
+    "cost_inr_max": 200,
+    "impact_summary": "Clears trapped PM10/pollen from nasal passages after traffic commutes",
+    "caveat": "Use sterile saline or boiled cooled water only"
+  },
+  {
+    "id": "health_car_cabin_hepa",
+    "name": "Activated-Carbon + PM2.5 Car Cabin Filter Swap",
+    "category": "commute",
+    "budget_tier": "budget",
+    "cost_inr_min": 450,
+    "cost_inr_max": 1100,
+    "impact_summary": "Cuts in-cabin PM2.5 by 50–70% when AC is set to Recirculate",
+    "caveat": "Replace every 10,000 km or before winter smog season"
+  }
+]
