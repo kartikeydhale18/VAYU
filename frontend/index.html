@@ -3,10 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>VAYU - Urban Air Quality & Routine Assistant</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VAYU — Urban Air Quality & Atmospheric Intelligence</title>
+    <!-- Prevent flash of wrong theme: apply saved theme before first paint -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('vayu_theme');
+          if (t === 'light') { document.documentElement.classList.remove('dark'); }
+          else { document.documentElement.classList.add('dark'); }
+        } catch (e) { document.documentElement.classList.add('dark'); }
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 font-sans antialiased selection:bg-emerald-500 selection:text-white">
+  <body class="bg-white text-slate-900 dark:bg-[#07080C] dark:text-slate-100 font-sans antialiased selection:bg-teal-400 selection:text-slate-950 transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

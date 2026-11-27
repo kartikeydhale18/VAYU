@@ -1,16 +1,25 @@
+import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
 from backend.app.db.database import engine, Base
 from backend.app.routers import auth, household, env
 
+logger = logging.getLogger("vayu")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Ensure database schema tables exist
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # Startup: Ensure database schema tables exist when DB is reachable
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    except Exception as exc:
+        logger.warning(
+            "Database unavailable at startup (%s). Public endpoints remain operational; auth/household routes require PostgreSQL.",
+            exc,
+        )
     yield
     # Shutdown: Dispose DB connection pool
     await engine.dispose()
@@ -32,6 +41,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Attach baseline HTTP security headers to all responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 # Mount API Routers
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(household.router, prefix=settings.API_V1_STR)
@@ -44,5 +64,5 @@ async def health_check():
     return {
         "status": "healthy",
         "service": settings.PROJECT_NAME,
-        "version": "1.0.0"
+        "version": "1.0.0",
     }

@@ -1,0 +1,109 @@
+from unittest.mock import patch
+import httpx
+import pytest
+
+from backend.app.services.env_service import (
+    calculate_cpcb_naqi,
+    get_demo_smog_data,
+    get_live_aqi,
+)
+
+
+@pytest.mark.parametrize(
+    "pm25,pm10,expected_category,expected_severe",
+    [
+        (15.0, 30.0, "Good", False),
+        (45.0, 80.0, "Satisfactory", False),
+        (75.0, 140.0, "Moderate", False),
+        (105.0, 200.0, "Poor", False),
+        (180.0, 300.0, "Very Poor", False),
+        (320.0, 460.0, "Severe", True),
+    ],
+)
+def test_calculate_cpcb_naqi_categories(pm25, pm10, expected_category, expected_severe):
+    res = calculate_cpcb_naqi(pm25, pm10)
+    assert res["category"] == expected_category
+    assert res["severe_smog"] is expected_severe
+    assert 0 <= res["cpcb_naqi"] <= 500
+
+
+def test_calculate_cpcb_naqi_dominant_pollutant_and_clamping():
+    # High PM10 with low PM2.5 -> PM10 dominates
+    res_pm10 = calculate_cpcb_naqi(pm25=10.0, pm10=380.0)
+    assert res_pm10["dominant_pollutant"] == "PM10"
+
+    # Extreme values clamp at 500
+    res_max = calculate_cpcb_naqi(pm25=999.0, pm10=999.0)
+    assert res_max["cpcb_naqi"] == 500
+    assert res_max["category"] == "Severe"
+
+    # Zero/negative clamp at 0
+    res_min = calculate_cpcb_naqi(pm25=0.0, pm10=-5.0)
+    assert res_min["cpcb_naqi"] == 0
+
+
+def test_get_demo_smog_data_shape():
+    data = get_demo_smog_data(18.5204, 73.8567)
+    assert data["grid_lat"] == 18.52
+    assert data["grid_lon"] == 73.86
+    assert data["cpcb_naqi"] == 435
+    assert data["category"] == "Severe"
+    assert data["severe_smog"] is True
+    assert data["is_demo"] is True
+    assert len(data["hourly_forecast"]) == 24
+
+
+@pytest.mark.asyncio
+async def test_get_live_aqi_open_meteo_success():
+    mock_payload = {
+        "current": {"pm2_5": 65.0, "pm10": 110.0, "nitrogen_dioxide": 25.0},
+        "hourly": {
+            "time": [f"2026-11-27T{h:02d}:00" for h in range(24)],
+            "pm2_5": [60.0 + (h % 5) for h in range(24)],
+            "pm10": [100.0 + (h % 10) for h in range(24)],
+        },
+    }
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json=mock_payload)
+    )
+    async with httpx.AsyncClient(transport=transport) as mock_client:
+        with patch("backend.app.services.env_service.get_http_client", return_value=mock_client):
+            result = await get_live_aqi(lat=18.5204, lon=73.8567, demo_smog=False, db=None)
+
+    assert result["grid_lat"] == 18.52
+    assert result["grid_lon"] == 73.86
+    assert result["is_stale"] is False
+    assert result["is_demo"] is False
+    assert result["raw_pollutants"]["pm2_5"] == 65.0
+    assert len(result["hourly_forecast"]) == 24
+
+
+@pytest.mark.asyncio
+async def test_get_live_aqi_open_meteo_timeout_fallback():
+    def _raise_timeout(request):
+        raise httpx.ReadTimeout("Timed out", request=request)
+
+    transport = httpx.MockTransport(_raise_timeout)
+    async with httpx.AsyncClient(transport=transport) as mock_client:
+        with patch("backend.app.services.env_service.get_http_client", return_value=mock_client):
+            result = await get_live_aqi(lat=28.6139, lon=77.2090, demo_smog=False, db=None)
+
+    assert result["is_stale"] is True
+    assert result["from_cache"] is False
+    assert result["cpcb_naqi"] > 0
+
+
+@pytest.mark.asyncio
+async def test_health_and_aqi_endpoints(client):
+    health_res = await client.get("/api/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "healthy"
+
+    demo_res = await client.get("/api/v1/env/aqi?lat=18.5204&lon=73.8567&demo_smog=true")
+    assert demo_res.status_code == 200
+    body = demo_res.json()
+    assert body["cpcb_naqi"] == 435
+    assert body["severe_smog"] is True
+
+    bad_res = await client.get("/api/v1/env/aqi?lat=999")
+    assert bad_res.status_code == 422

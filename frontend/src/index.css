@@ -3,7 +3,13 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
+}
+
+@layer base {
+  html {
+    font-size: 17px;
+  }
 }
 
 body {
@@ -13,17 +19,28 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Ensure minimum touch targets for mobile thumb usability */
 button, a, input, select {
   touch-action: manipulation;
 }
 
-/* Severe Smog high-contrast utility pulse */
+/* Subtle atmospheric grid background — adapts to light & dark mode */
+.bg-grid-subtle {
+  background-image: linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.dark .bg-grid-subtle {
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
 @keyframes smog-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.85; }
 }
 
 .animate-smog {
-  animation: smog-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  animation: smog-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
