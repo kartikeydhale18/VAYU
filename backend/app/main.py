@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
 from backend.app.db.database import engine, Base
-from backend.app.routers import auth, household, env
+from backend.app.routers import auth, household, env, iaq
 
 logger = logging.getLogger("vayu")
 
@@ -56,6 +56,7 @@ async def add_security_headers(request: Request, call_next):
 app.include_router(auth.router, prefix=settings.API_V1_STR)
 app.include_router(household.router, prefix=settings.API_V1_STR)
 app.include_router(env.router, prefix=settings.API_V1_STR)
+app.include_router(iaq.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/api/health", tags=["Health"])
