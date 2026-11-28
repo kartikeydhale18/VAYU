@@ -176,10 +176,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* ── Tab bar ─────────────────────────────────────────────────────── */}
+      {/* ── Tab bar (Desktop & Tablet; mobile tabs live inside the sidebar drawer) ── */}
       <nav
         aria-label="Dashboard sections"
-        className="bg-white/90 dark:bg-obsidian-950/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.07]"
+        className="hidden sm:block bg-white/90 dark:bg-obsidian-950/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.07]"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto no-scrollbar">
           {TABS.map((tab) => {
@@ -205,9 +205,36 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </nav>
 
-      {/* ── Mobile slide-down menu ──────────────────────────────────────── */}
+      {/* ── Mobile slide-down sidebar menu ──────────────────────────────── */}
       {mobileMenuOpen && (
         <div className="sm:hidden bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-white/10 px-4 py-4 space-y-3">
+          {/* 4 Navigation Sections inside Mobile Sidebar */}
+          <div className="space-y-1 pb-3 border-b border-slate-200 dark:border-white/10">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => {
+                    onChangeTab(tab.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* City selector */}
           <div className="flex items-center gap-2 pb-3 border-b border-slate-200 dark:border-white/10">
             <MapPin className="h-3.5 w-3.5 text-teal-500 shrink-0" />

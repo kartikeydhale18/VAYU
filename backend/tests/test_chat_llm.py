@@ -216,3 +216,51 @@ async def test_gemini_transport_error_normalizes_to_llm_provider_error():
          patch("httpx.AsyncClient.post", side_effect=httpx.ReadError("Connection reset")):
         with pytest.raises(LLMProviderError):
             await _call_gemini([{"role": "user", "parts": [{"text": "hi"}]}], "sys")
+
+
+@pytest.mark.asyncio
+async def test_max_tool_rounds_triggers_tool_disabled_final_synthesis():
+    from backend.app.agents.llm_router import _run_gemini_with_tools, _run_groq_fallback_generator
+
+    hh = _dummy_household()
+    ctx = {"city": "Pune", "pin_code": "411001", "live_naqi": 120, "severe_smog_flag": False, "vulnerabilities": [], "from_screen": "overview"}
+
+    gem_tool_resp = {
+        "candidates": [{"content": {"parts": [{"functionCall": {"name": "get_aqi_forecast", "args": {}}}]}}]
+    }
+    gem_final_resp = {
+        "candidates": [{"content": {"parts": [{"text": "Synthesized Gemini forecast summary."}]}}]
+    }
+    gem_calls = []
+
+    async def fake_gem(contents, sys_prompt, timeout=12.0, include_tools=True):
+        gem_calls.append(include_tools)
+        return gem_tool_resp if include_tools else gem_final_resp
+
+    with patch("backend.app.agents.llm_router._call_gemini", side_effect=fake_gem), \
+         patch("backend.app.agents.llm_router.execute_tool", AsyncMock(return_value=({"cpcb_naqi": 120}, False))):
+        text, outputs, _ = await _run_gemini_with_tools("Forecast?", ctx, hh, db=None)
+
+    assert gem_calls == [True, True, True, False]
+    assert text == "Synthesized Gemini forecast summary."
+    assert len(outputs) == 3
+
+    groq_tool_resp = {
+        "choices": [{"message": {"role": "assistant", "tool_calls": [{"id": "tc1", "function": {"name": "get_aqi_forecast", "arguments": "{}"}}]}}]
+    }
+    groq_final_resp = {
+        "choices": [{"message": {"role": "assistant", "content": "Synthesized Groq forecast summary."}}]
+    }
+    groq_tools_seen = []
+
+    async def fake_groq(model, messages, tools=None, timeout=10.0, response_format=None):
+        groq_tools_seen.append(tools is not None)
+        return groq_tool_resp if tools is not None else groq_final_resp
+
+    with patch("backend.app.agents.llm_router._call_groq_chat", side_effect=fake_groq), \
+         patch("backend.app.agents.llm_router.execute_tool", AsyncMock(return_value=({"cpcb_naqi": 120}, False))):
+        g_text, g_outputs, _ = await _run_groq_fallback_generator("Forecast?", ctx, hh, db=None)
+
+    assert groq_tools_seen == [True, True, True, False]
+    assert g_text == "Synthesized Groq forecast summary."
+    assert len(g_outputs) == 3

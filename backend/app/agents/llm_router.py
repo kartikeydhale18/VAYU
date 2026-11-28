@@ -75,6 +75,7 @@ def _system_prompt(context: Dict[str, Any], correction_note: Optional[str] = Non
 async def _call_gemini(
     messages: List[Dict[str, Any]],
     system_instruction: str,
+    include_tools: bool = True,
 ) -> Dict[str, Any]:
     if not settings.GEMINI_API_KEY:
         raise LLMProviderError("gemini", None, "GEMINI_API_KEY not configured")
@@ -83,12 +84,13 @@ async def _call_gemini(
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{settings.GEMINI_MODEL}:generateContent"
     )
-    payload = {
+    payload: Dict[str, Any] = {
         "system_instruction": {"parts": [{"text": system_instruction}]},
         "contents": messages,
-        "tools": [{"function_declarations": TOOL_DECLARATIONS}],
         "generationConfig": {"temperature": 0.3, "maxOutputTokens": 450},
     }
+    if include_tools:
+        payload["tools"] = [{"function_declarations": TOOL_DECLARATIONS}]
     async with httpx.AsyncClient(timeout=12.0) as client:
         try:
             resp = await client.post(
@@ -148,7 +150,13 @@ async def _run_gemini_with_tools(
             })
         contents.append({"role": "user", "parts": fn_responses})
 
-    return "Routine check complete.", state["tool_outputs"], state["routine_updated"]
+    # Final synthesis pass with tools disabled so accumulated tool results are always returned
+    final_data = await _call_gemini(contents, sys_prompt, include_tools=False)
+    final_parts = ((final_data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    final_text = "".join(p.get("text", "") for p in final_parts if "text" in p).strip()
+    if not final_text:
+        raise LLMProviderError("gemini", None, "Tool call limit reached before generating final summary.")
+    return final_text, state["tool_outputs"], state["routine_updated"]
 
 
 async def _call_groq_chat(
@@ -227,7 +235,13 @@ async def _run_groq_fallback_generator(
                 "content": json.dumps(result),
             })
 
-    return "Routine check complete.", state["tool_outputs"], state["routine_updated"]
+    # Final synthesis pass with tools disabled so accumulated tool results are always returned
+    final_data = await _call_groq_chat(settings.GROQ_FALLBACK_MODEL, messages, tools=None)
+    final_msg = final_data["choices"][0]["message"]
+    final_text = (final_msg.get("content") or "").strip()
+    if not final_text:
+        raise LLMProviderError("groq", None, "Tool call limit reached before generating final summary.")
+    return final_text, state["tool_outputs"], state["routine_updated"]
 
 
 async def run_critic(

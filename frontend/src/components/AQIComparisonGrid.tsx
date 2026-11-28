@@ -2,7 +2,7 @@ import React from 'react';
 import { Check, Minus, Sparkles } from 'lucide-react';
 
 const withVayu = [
-  'Ventilates home during lowest-PM2.5 afternoon window',
+  'Ventilates only during a safe clean-air window; keeps windows sealed in severe smog',
   'Fitted N95 mask cuts inhaled PM2.5 dose by ~85%',
   'Wet-mopping instead of dry sweeping prevents dust resuspension',
   'Exhaust fan on during Indian tadka & zero indoor coils',

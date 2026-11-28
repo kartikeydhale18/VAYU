@@ -38,10 +38,19 @@ function isWakingHour(timeStr: string): boolean {
   return h >= 6 && h < 21;
 }
 
+function areConsecutiveHours(t1: string, t2: string): boolean {
+  const m1 = /^(\d{1,2}):(\d{2})$/.exec(t1.trim());
+  const m2 = /^(\d{1,2}):(\d{2})$/.exec(t2.trim());
+  if (!m1 || !m2) return false;
+  const h1 = parseInt(m1[1], 10);
+  const h2 = parseInt(m2[1], 10);
+  return (h1 + 1) % 24 === h2 && m1[2] === m2[2];
+}
+
 /**
  * Find the cleanest consecutive window (>= 2 hours) within waking hours (06:00 - 21:00),
  * expanding to adjacent waking hours within 15% (or 5 ug/m3) and CPCB safe limit (<= 60 ug/m3).
- * Returns null when insufficient forecast data exists.
+ * Returns null when insufficient or non-consecutive forecast data exists.
  */
 export function findSafestTwoHourWindow(hourlyForecast: HourlyPoint[] | undefined): SafestWindow | null {
   if (!hourlyForecast || hourlyForecast.length < 2) {
@@ -54,7 +63,11 @@ export function findSafestTwoHourWindow(hourlyForecast: HourlyPoint[] | undefine
 
   // Prefer waking hours (06:00 - 21:00)
   for (let i = 0; i < limit; i++) {
-    if (!isWakingHour(hourlyForecast[i].time) || !isWakingHour(hourlyForecast[i + 1].time)) {
+    if (
+      !isWakingHour(hourlyForecast[i].time) ||
+      !isWakingHour(hourlyForecast[i + 1].time) ||
+      !areConsecutiveHours(hourlyForecast[i].time, hourlyForecast[i + 1].time)
+    ) {
       continue;
     }
     const avg = (hourlyForecast[i].pm25 + hourlyForecast[i + 1].pm25) / 2;
@@ -64,17 +77,23 @@ export function findSafestTwoHourWindow(hourlyForecast: HourlyPoint[] | undefine
     }
   }
 
-  // Fallback if supplied slice has no waking-hour pair
+  // Fallback if supplied slice has no waking-hour consecutive pair
   const restrictWaking = bestIdx !== -1;
   if (bestIdx === -1) {
-    bestIdx = 0;
     for (let i = 0; i < limit; i++) {
+      if (!areConsecutiveHours(hourlyForecast[i].time, hourlyForecast[i + 1].time)) {
+        continue;
+      }
       const avg = (hourlyForecast[i].pm25 + hourlyForecast[i + 1].pm25) / 2;
       if (avg < bestAvg) {
         bestAvg = avg;
         bestIdx = i;
       }
     }
+  }
+
+  if (bestIdx === -1) {
+    return null;
   }
 
   let startIdx = bestIdx;
@@ -87,11 +106,13 @@ export function findSafestTwoHourWindow(hourlyForecast: HourlyPoint[] | undefine
   while (true) {
     const canLeft =
       startIdx > 0 &&
+      areConsecutiveHours(hourlyForecast[startIdx - 1].time, hourlyForecast[startIdx].time) &&
       (!restrictWaking || isWakingHour(hourlyForecast[startIdx - 1].time)) &&
       hourlyForecast[startIdx - 1].pm25 <= CPCB_SAFE_PM25 &&
       hourlyForecast[startIdx - 1].pm25 <= bestAvg + tolerance;
     const canRight =
       endIdx < hourlyForecast.length - 1 &&
+      areConsecutiveHours(hourlyForecast[endIdx].time, hourlyForecast[endIdx + 1].time) &&
       (!restrictWaking || isWakingHour(hourlyForecast[endIdx + 1].time)) &&
       hourlyForecast[endIdx + 1].pm25 <= CPCB_SAFE_PM25 &&
       hourlyForecast[endIdx + 1].pm25 <= bestAvg + tolerance;

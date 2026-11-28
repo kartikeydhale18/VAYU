@@ -56,6 +56,14 @@ def test_safest_two_hour_window_logic():
     assert waking_best is not None
     assert waking_best["start_time"] == "14:00"
 
+    # Non-consecutive forecast hours must never form a window
+    non_consecutive = [
+        {"time": "06:00", "pm25": 20.0},
+        {"time": "08:00", "pm25": 20.0},
+        {"time": "10:00", "pm25": 20.0},
+    ]
+    assert find_safest_two_hour_window(non_consecutive) is None
+
     # Equally clean afternoon hours (1 PM - 4 PM at ~22-23 ug/m3) expand beyond 2 hrs
     flat_clean = [
         {"time": "12:00", "pm25": 48.0},
@@ -71,10 +79,11 @@ def test_safest_two_hour_window_logic():
     assert expanded["label"] == "13:00 – 17:00"
 
 
-def test_apply_smog_overrides_when_naqi_over_400():
+def test_apply_smog_overrides_and_recovery():
     tasks = build_default_base_tasks()
     safest = {"start_time": "14:00", "end_time": "16:00", "label": "14:00 – 16:00", "avg_pm25": 300.0}
 
+    # Adapted under severe smog
     adapted = apply_smog_overrides(tasks, naqi=435, safest_window=safest)
     walk = next(t for t in adapted if t["task_id"] == "morning_walk")
     commute = next(t for t in adapted if t["task_id"] == "daily_commute")
@@ -85,6 +94,16 @@ def test_apply_smog_overrides_when_naqi_over_400():
     assert "SEVERE SMOG NAQI 435" in commute["default_alternative"]
     assert vent["is_smog_adapted"] is True
     assert "Sealed" in vent["task_title"]
+
+    # When NAQI recovers to 80 with clean window, rebuilding from base tasks restores defaults
+    clean_window = {"start_time": "14:00", "end_time": "16:00", "label": "14:00 – 16:00", "avg_pm25": 35.0}
+    recovered = apply_smog_overrides(build_default_base_tasks(), naqi=80, safest_window=clean_window)
+    walk_rec = next(t for t in recovered if t["task_id"] == "morning_walk")
+    vent_rec = next(t for t in recovered if t["task_id"] == "home_ventilation")
+    assert walk_rec["is_smog_adapted"] is False
+    assert walk_rec["is_indoor"] is False
+    assert vent_rec["is_smog_adapted"] is False
+    assert "Cross-Ventilate" in vent_rec["task_title"]
 
 
 @pytest.mark.asyncio

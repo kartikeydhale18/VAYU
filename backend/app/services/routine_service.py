@@ -50,11 +50,18 @@ def _is_waking_hour(time_str: str) -> bool:
     return 6 <= hr < 21
 
 
+def _are_consecutive_hours(t1: str, t2: str) -> bool:
+    p1, p2 = t1.strip().split(":"), t2.strip().split(":")
+    if len(p1) != 2 or len(p2) != 2 or not (p1[0].isdigit() and p2[0].isdigit()):
+        return False
+    return p1[1] == p2[1] and ((int(p2[0]) - int(p1[0])) % 24 == 1)
+
+
 def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) -> Optional[Dict[str, Any]]:
     """
     Find the cleanest consecutive window (>= 2 hours) within waking hours (06:00 - 21:00),
-    expanding to adjacent waking hours within 15% (or 5 ug/m3) and CPCB safe limit (<= 60 ug/m3).
-    Returns None when insufficient forecast points (< 2) exist.
+    expanding to adjacent consecutive waking hours within 15% (or 5 ug/m3) and CPCB safe limit (<= 60 ug/m3).
+    Returns None when no consecutive 2-hour pair exists.
     """
     if not hourly_forecast or len(hourly_forecast) < 2:
         return None
@@ -66,6 +73,8 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
     for idx in range(limit):
         t1 = str(hourly_forecast[idx].get("time", ""))
         t2 = str(hourly_forecast[idx + 1].get("time", ""))
+        if not _are_consecutive_hours(t1, t2):
+            continue
         if not (_is_waking_hour(t1) and _is_waking_hour(t2)):
             continue
         p1 = float(hourly_forecast[idx].get("pm25", 0.0))
@@ -77,14 +86,20 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
 
     restrict_waking = best_idx != -1
     if best_idx == -1:
-        best_idx = 0
         for idx in range(limit):
+            t1 = str(hourly_forecast[idx].get("time", ""))
+            t2 = str(hourly_forecast[idx + 1].get("time", ""))
+            if not _are_consecutive_hours(t1, t2):
+                continue
             p1 = float(hourly_forecast[idx].get("pm25", 0.0))
             p2 = float(hourly_forecast[idx + 1].get("pm25", 0.0))
             avg = (p1 + p2) / 2.0
             if avg < best_avg:
                 best_avg = avg
                 best_idx = idx
+
+    if best_idx == -1:
+        return None
 
     start_idx = best_idx
     end_idx = best_idx + 1
@@ -99,12 +114,14 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
         right_pm = float(hourly_forecast[end_idx + 1].get("pm25", 999.0)) if end_idx < len(hourly_forecast) - 1 else None
         can_left = (
             left_pm is not None
+            and _are_consecutive_hours(left_t, str(hourly_forecast[start_idx].get("time", "")))
             and (not restrict_waking or _is_waking_hour(left_t))
             and left_pm <= cpcb_safe_pm25
             and left_pm <= best_avg + tolerance
         )
         can_right = (
             right_pm is not None
+            and _are_consecutive_hours(str(hourly_forecast[end_idx].get("time", "")), right_t)
             and (not restrict_waking or _is_waking_hour(right_t))
             and right_pm <= cpcb_safe_pm25
             and right_pm <= best_avg + tolerance
@@ -248,23 +265,8 @@ async def get_or_create_daily_routine(
     naqi: int,
     hourly_forecast: List[Dict[str, Any]] | None = None,
 ) -> DailyRoutine:
-    """Idempotently clone base_routines into daily_routines for (household_id, date)."""
+    """Idempotently clone base_routines into daily_routines and apply current smog overrides."""
     safest = find_safest_two_hour_window(hourly_forecast)
-
-    existing_res = await db.execute(
-        select(DailyRoutine).where(
-            DailyRoutine.household_id == household.id,
-            DailyRoutine.date == routine_date,
-        )
-    )
-    existing = existing_res.scalar_one_or_none()
-    if existing:
-        recomputed = apply_smog_overrides(existing.tasks or [], naqi=naqi, safest_window=safest)
-        if recomputed != (existing.tasks or []):
-            existing.tasks = recomputed
-            await db.commit()
-            await db.refresh(existing)
-        return existing
 
     base_res = await db.execute(
         select(BaseRoutine).where(BaseRoutine.household_id == household.id)
@@ -304,6 +306,27 @@ async def get_or_create_daily_routine(
         ]
 
     adapted_tasks = apply_smog_overrides(tasks_to_clone, naqi=naqi, safest_window=safest)
+
+    existing_res = await db.execute(
+        select(DailyRoutine).where(
+            DailyRoutine.household_id == household.id,
+            DailyRoutine.date == routine_date,
+        )
+    )
+    existing = existing_res.scalar_one_or_none()
+    if existing:
+        prev_by_id = {t.get("task_id"): t for t in (existing.tasks or []) if t.get("task_id")}
+        for task in adapted_tasks:
+            prev = prev_by_id.get(task.get("task_id"))
+            if prev:
+                task["status"] = prev.get("status", "pending")
+                if prev.get("chosen_alternative") is not None:
+                    task["chosen_alternative"] = prev["chosen_alternative"]
+        if adapted_tasks != (existing.tasks or []):
+            existing.tasks = adapted_tasks
+            await db.commit()
+            await db.refresh(existing)
+        return existing
 
     daily = DailyRoutine(
         household_id=household.id,

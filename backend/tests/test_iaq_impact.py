@@ -81,12 +81,37 @@ def test_all_five_impact_formulas():
 
 
 def test_preview_choice_impact_bundle():
-    res = preview_choice_impact(pm25_ug_m3=110.0, distance_km=10.0, purifier_cadr=225.0, room_volume_m3=45.0)
-    assert res["dose_avoided_ug"] > 0
-    assert res["cigarettes_avoided"] == 4.25
-    assert res["co2_saved_kg"] == 1.42
-    assert res["inr_saved"] == 70.0
-    assert res["purifier_ach"] == 5.0
+    # 24-hour exposure equals full daily cigarette equivalence (5.0 - 0.75 = 4.25)
+    res_24h = preview_choice_impact(
+        pm25_ug_m3=110.0,
+        duration_hours=24.0,
+        distance_km=10.0,
+        purifier_cadr=225.0,
+        room_volume_m3=45.0,
+    )
+    assert res_24h["dose_avoided_ug"] > 0
+    assert res_24h["cigarettes_avoided"] == 4.25
+    assert res_24h["co2_saved_kg"] == 1.42
+    assert res_24h["inr_saved"] == 70.0
+    assert res_24h["purifier_ach"] == 5.0
+
+    # 1-hour exposure scales cigarettes by 1 / 24 (4.25 / 24 = 0.18)
+    res_1h = preview_choice_impact(
+        pm25_ug_m3=110.0,
+        duration_hours=1.0,
+        distance_km=10.0,
+        purifier_cadr=225.0,
+        room_volume_m3=45.0,
+    )
+    assert res_1h["cigarettes_before"] == 0.21
+    assert res_1h["cigarettes_after"] == 0.03
+    assert res_1h["cigarettes_avoided"] == 0.18
+
+    # 0-hour exposure avoids 0.0 cigarettes
+    res_0h = preview_choice_impact(pm25_ug_m3=110.0, duration_hours=0.0)
+    assert res_0h["cigarettes_before"] == 0.0
+    assert res_0h["cigarettes_after"] == 0.0
+    assert res_0h["cigarettes_avoided"] == 0.0
 
 
 @pytest.mark.asyncio

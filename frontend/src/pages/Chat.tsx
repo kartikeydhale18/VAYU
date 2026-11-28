@@ -34,6 +34,7 @@ export const Chat: React.FC = () => {
   ]);
   const [input, setInput] = useState('');
   const [statusText, setStatusText] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -87,6 +88,9 @@ export const Chat: React.FC = () => {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let streamedText = '';
+      let receivedError = false;
+      let announced = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -111,9 +115,11 @@ export const Chat: React.FC = () => {
               setStatusText(payload.message || null);
             } else if (eventType === 'token') {
               setStatusText(null);
+              const chunk = payload.text || '';
+              streamedText += chunk;
               setMessages((prev) =>
                 prev.map((m) =>
-                  m.id === assistantId ? { ...m, text: m.text + (payload.text || '') } : m
+                  m.id === assistantId ? { ...m, text: m.text + chunk } : m
                 )
               );
             } else if (eventType === 'routine_updated') {
@@ -123,18 +129,30 @@ export const Chat: React.FC = () => {
                 prev.map((m) => (m.id === assistantId ? { ...m, routineUpdated: true } : m))
               );
             } else if (eventType === 'error') {
+              receivedError = true;
+              const errMsg = payload.message || 'AI unavailable.';
+              setAnnouncement(errMsg);
+              announced = true;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
-                    ? { ...m, text: payload.message || 'AI unavailable.', isError: true }
+                    ? { ...m, text: errMsg, isError: true }
                     : m
                 )
               );
+            } else if (eventType === 'done') {
+              if (!announced && !receivedError && streamedText.trim()) {
+                setAnnouncement(streamedText.trim());
+                announced = true;
+              }
             }
           } catch {
             // Ignore malformed SSE frame
           }
         }
+      }
+      if (!announced && !receivedError && streamedText.trim()) {
+        setAnnouncement(streamedText.trim());
       }
     } catch {
       setMessages((prev) =>
@@ -225,6 +243,10 @@ export const Chat: React.FC = () => {
               {statusText}
             </div>
           )}
+        </div>
+        {/* Screen-reader announcement for completed assistant response */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
         </div>
         <div ref={bottomRef} />
       </main>

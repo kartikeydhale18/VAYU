@@ -12,11 +12,11 @@ import AuthPromptModal from '../components/AuthPromptModal';
 import IAQRiskCard from '../components/IAQRiskCard';
 import RoutinesSection from '../components/RoutinesSection';
 import AlternativesBrowser from '../components/AlternativesBrowser';
+import CommunitySection from '../components/CommunitySection';
+import HighAQISafetyModal from '../components/HighAQISafetyModal';
 import {
   Home,
   Sparkles,
-  Lock,
-  Users,
   Wind,
   ArrowRight,
 } from 'lucide-react';
@@ -40,6 +40,7 @@ export const Dashboard: React.FC = () => {
     ['overview', 'health', 'routines', 'community'].includes(initialTab) ? initialTab : 'overview'
   );
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const [dismissedSafetyKey, setDismissedSafetyKey] = useState<string | null>(null);
 
   const { data: household } = useQuery({
     queryKey: ['household-profile'],
@@ -279,40 +280,12 @@ export const Dashboard: React.FC = () => {
 
         {/* TAB 4: COMMUNITY */}
         {activeTab === 'community' && (
-          <section className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-[#12151E] p-6 sm:p-10 space-y-5 shadow-sm dark:shadow-none">
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-teal-600 dark:text-teal-400">
-                  Phase 4 Module • PIN {displayPin}
-                </span>
-                <h2 className="text-xl sm:text-2xl font-bold text-slate-950 dark:text-white flex items-center gap-2">
-                  <Users className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-                  PIN-Code Micro-Reports &amp; Collective Impact
-                </h2>
-              </div>
-              {!isAuthenticated && <Lock className="h-5 w-5 text-slate-400 dark:text-slate-500 shrink-0" />}
-            </div>
-
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
-              Share 6-hour local hazard alerts (garbage burning, construction dust, traffic chokes)
-              for PIN <span className="font-mono text-slate-900 dark:text-slate-200">{displayPin}</span> and track your
-              neighborhood&apos;s 7-day collective CO₂ savings without exposing personal health data.
-            </p>
-
-            {!isAuthenticated && (
-              <button
-                type="button"
-                onClick={() =>
-                  setAuthModalReason(
-                    'Sign in to submit hyper-local PIN-code hazard reports and view neighborhood collective impact.'
-                  )
-                }
-                className="px-5 py-2.5 rounded-lg bg-slate-900 text-white hover:bg-teal-600 dark:bg-white dark:text-slate-950 text-xs sm:text-sm font-semibold dark:hover:bg-teal-300 transition inline-flex items-center gap-2"
-              >
-                Sign in to Report Local Hazards <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-          </section>
+          <CommunitySection
+            pinCode={displayPin}
+            city={displayCity}
+            isAuthenticated={isAuthenticated}
+            onPromptAuth={(reason) => setAuthModalReason(reason)}
+          />
         )}
       </main>
 
@@ -375,6 +348,18 @@ export const Dashboard: React.FC = () => {
         isOpen={!!authModalReason}
         reason={authModalReason || ''}
         onClose={() => setAuthModalReason(null)}
+      />
+
+      <HighAQISafetyModal
+        isOpen={
+          !!aqiData &&
+          aqiData.cpcb_naqi > 200 &&
+          dismissedSafetyKey !== `${displayPin}-${demoSmog}`
+        }
+        city={displayCity}
+        naqi={aqiData?.cpcb_naqi ?? 0}
+        category={aqiData?.category ?? 'Poor'}
+        onClose={() => setDismissedSafetyKey(`${displayPin}-${demoSmog}`)}
       />
     </div>
   );

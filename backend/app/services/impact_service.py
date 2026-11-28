@@ -118,18 +118,20 @@ def preview_choice_impact(
     room_volume_m3: float = 45.0,
 ) -> Dict[str, Any]:
     """Compute all 5 impact metrics in a single deterministic payload."""
-    dose_before = calculate_inhaled_pm25_dose(pm25_ug_m3, duration_hours, "walking_light_commute", mask_before)
-    dose_after = calculate_inhaled_pm25_dose(pm25_ug_m3, duration_hours, "walking_light_commute", mask_after)
-    cig_before = calculate_cigarette_equivalents(pm25_ug_m3, mask_before)
-    cig_after = calculate_cigarette_equivalents(pm25_ug_m3, mask_after)
+    safe_hours = max(0.0, duration_hours)
+    dose_before = calculate_inhaled_pm25_dose(pm25_ug_m3, safe_hours, "walking_light_commute", mask_before)
+    dose_after = calculate_inhaled_pm25_dose(pm25_ug_m3, safe_hours, "walking_light_commute", mask_after)
+    scale = safe_hours / 24.0
+    raw_cig_before = calculate_cigarette_equivalents(pm25_ug_m3, mask_before) * scale
+    raw_cig_after = calculate_cigarette_equivalents(pm25_ug_m3, mask_after) * scale
 
     return {
         "inhaled_dose_before_ug": dose_before,
         "inhaled_dose_after_ug": dose_after,
         "dose_avoided_ug": round(max(0.0, dose_before - dose_after), 2),
-        "cigarettes_before": cig_before,
-        "cigarettes_after": cig_after,
-        "cigarettes_avoided": round(max(0.0, cig_before - cig_after), 2),
+        "cigarettes_before": round(raw_cig_before, 2),
+        "cigarettes_after": round(raw_cig_after, 2),
+        "cigarettes_avoided": round(max(0.0, raw_cig_before - raw_cig_after), 2),
         "co2_saved_kg": calculate_commute_co2_saved_kg(from_commute, to_commute, distance_km, occupancy),
         "inr_saved": calculate_inr_saved(from_commute, to_commute, distance_km),
         "purifier_ach": calculate_purifier_ach(purifier_cadr, room_volume_m3),
