@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app.core.config import settings
 from backend.app.db.database import engine, Base
 from backend.app.models import routine as _routine_models  # noqa: F401
-from backend.app.routers import auth, household, env, iaq, routine
+from backend.app.routers import auth, household, env, iaq, routine, chat
 
 logger = logging.getLogger("vayu")
 
@@ -18,7 +18,7 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(Base.metadata.create_all)
     except Exception as exc:
         logger.warning(
-            "Database unavailable at startup (%s). Public endpoints remain operational; auth/household routes require PostgreSQL.",
+            "Database unavailable at startup (%r). Public endpoints remain operational; auth/household routes require PostgreSQL.",
             exc,
         )
     yield
@@ -59,6 +59,7 @@ app.include_router(household.router, prefix=settings.API_V1_STR)
 app.include_router(env.router, prefix=settings.API_V1_STR)
 app.include_router(iaq.router, prefix=settings.API_V1_STR)
 app.include_router(routine.router, prefix=settings.API_V1_STR)
+app.include_router(chat.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/api/health", tags=["Health"])

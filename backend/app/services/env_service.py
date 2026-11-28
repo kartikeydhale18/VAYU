@@ -1,4 +1,4 @@
-import math
+from collections import OrderedDict
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Tuple, Optional, List
 import httpx
@@ -16,6 +16,27 @@ from backend.app.models.user import AQICache
 
 # Global shared AsyncClient for Open-Meteo connection pooling
 _http_client: Optional[httpx.AsyncClient] = None
+
+# Bounded L1 in-memory grid cache: (grid_lat, grid_lon) -> (fetched_at_utc, payload)
+_MAX_MEMORY_CACHE_ENTRIES = 256
+_memory_aqi_cache: OrderedDict[Tuple[float, float], Tuple[datetime, Dict[str, Any]]] = OrderedDict()
+
+
+def _set_memory_cache(
+    cache_key: Tuple[float, float],
+    timestamp_utc: datetime,
+    payload: Dict[str, Any],
+    cache_cutoff: datetime,
+) -> None:
+    """Store entry in bounded L1 cache and evict expired or oldest entries."""
+    expired_keys = [k for k, (ts, _) in _memory_aqi_cache.items() if ts <= cache_cutoff and k != cache_key]
+    for k in expired_keys:
+        _memory_aqi_cache.pop(k, None)
+
+    _memory_aqi_cache[cache_key] = (timestamp_utc, payload)
+    _memory_aqi_cache.move_to_end(cache_key)
+    while len(_memory_aqi_cache) > _MAX_MEMORY_CACHE_ENTRIES:
+        _memory_aqi_cache.popitem(last=False)
 
 
 def get_http_client() -> httpx.AsyncClient:
@@ -158,9 +179,20 @@ async def get_live_aqi(
 
     now_utc = datetime.now(timezone.utc)
     cache_cutoff = now_utc - timedelta(minutes=settings.AQI_CACHE_TTL_MINUTES)
+    cache_key = (grid_lat, grid_lon)
+
+    # 1b. Check L1 In-Memory Grid Cache (<1ms, avoids DB & network round-trips)
+    mem_entry = _memory_aqi_cache.get(cache_key)
+    expired_mem_payload: Optional[Dict[str, Any]] = None
+    if mem_entry:
+        if mem_entry[0] > cache_cutoff:
+            _memory_aqi_cache.move_to_end(cache_key)
+            return {**mem_entry[1], "from_cache": True}
+        expired_mem_payload = mem_entry[1]
 
     # 2. Check Database Grid Cache
     cached_record: Optional[AQICache] = None
+    db_reachable = db is not None
     if db is not None:
         try:
             result = await db.execute(
@@ -175,7 +207,8 @@ async def get_live_aqi(
                     float(cached_record.raw_pollutants.get("pm2_5", 0.0)),
                     float(cached_record.raw_pollutants.get("pm10", 0.0))
                 )
-                return {
+                db_updated_utc = cached_record.updated_at.replace(tzinfo=timezone.utc)
+                payload = {
                     "grid_lat": grid_lat,
                     "grid_lon": grid_lon,
                     "cpcb_naqi": cached_record.cpcb_naqi,
@@ -192,16 +225,18 @@ async def get_live_aqi(
                     "hourly_forecast": cached_record.hourly_forecast,
                     "updated_at": cached_record.updated_at.isoformat(),
                 }
+                _set_memory_cache(cache_key, db_updated_utc, payload, cache_cutoff)
+                return payload
         except Exception:
-            # If cache lookup fails, proceed to fetch
-            pass
+            # Skip DB upsert later if DB is unreachable on this request
+            db_reachable = False
 
-    # 3. Call Open-Meteo Air Quality API
+    # 3. Call Open-Meteo Air Quality API (timezone=auto returns local city time)
     url = (
         f"{settings.OPEN_METEO_AQI_URL}?"
         f"latitude={grid_lat}&longitude={grid_lon}"
         f"&current=pm10,pm2_5,nitrogen_dioxide"
-        f"&hourly=pm2_5,pm10&forecast_days=2"
+        f"&hourly=pm2_5,pm10&forecast_days=2&timezone=auto"
     )
 
     client = get_http_client()
@@ -257,8 +292,9 @@ async def get_live_aqi(
             "updated_at": now_utc.isoformat(),
         }
 
-        # 4. Upsert into aqi_cache
-        if db is not None:
+        # 4. Upsert into aqi_cache (only if DB was reachable) and L1 memory cache
+        _set_memory_cache(cache_key, now_utc, result_payload, cache_cutoff)
+        if db is not None and db_reachable:
             try:
                 if cached_record:
                     cached_record.raw_pollutants = result_payload["raw_pollutants"]
@@ -308,6 +344,13 @@ async def get_live_aqi(
                 "raw_pollutants": cached_record.raw_pollutants,
                 "hourly_forecast": cached_record.hourly_forecast,
                 "updated_at": cached_record.updated_at.isoformat(),
+            }
+
+        if expired_mem_payload is not None:
+            return {
+                **expired_mem_payload,
+                "is_stale": True,
+                "from_cache": True,
             }
         
         # Fallback baseline when completely offline with zero cache

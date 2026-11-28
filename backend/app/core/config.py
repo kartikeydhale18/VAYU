@@ -25,8 +25,12 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
     
-    # External APIs
+    # External APIs & Dual-LLM Configuration
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
+    GROQ_API_KEY: str = ""
+    GROQ_CRITIC_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_FALLBACK_MODEL: str = "qwen/qwen3.8-27b"
     OPEN_METEO_AQI_URL: str = "https://air-quality-api.open-meteo.com/v1/air-quality"
     OPEN_METEO_TIMEOUT_SECONDS: float = 5.0
     AQI_CACHE_TTL_MINUTES: int = 45

@@ -1,12 +1,21 @@
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import httpx
 import pytest
 
+from backend.app.services import env_service
 from backend.app.services.env_service import (
     calculate_cpcb_naqi,
     get_demo_smog_data,
     get_live_aqi,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_aqi_memory_cache():
+    env_service._memory_aqi_cache.clear()
+    yield
+    env_service._memory_aqi_cache.clear()
 
 
 @pytest.mark.parametrize(
@@ -91,6 +100,43 @@ async def test_get_live_aqi_open_meteo_timeout_fallback():
     assert result["is_stale"] is True
     assert result["from_cache"] is False
     assert result["cpcb_naqi"] > 0
+
+
+@pytest.mark.asyncio
+async def test_get_live_aqi_uses_expired_l1_on_timeout():
+    expired_ts = datetime.now(timezone.utc) - timedelta(hours=2)
+    env_service._memory_aqi_cache[(28.61, 77.21)] = (
+        expired_ts,
+        {
+            "grid_lat": 28.61,
+            "grid_lon": 77.21,
+            "cpcb_naqi": 420,
+            "category": "Severe",
+            "dominant_pollutant": "PM2.5",
+            "color": "#581C87",
+            "badge_class": "bg-purple-900",
+            "health_impact": "Severe",
+            "severe_smog": True,
+            "is_demo": False,
+            "is_stale": False,
+            "from_cache": False,
+            "raw_pollutants": {"pm2_5": 310.0, "pm10": 440.0, "nitrogen_dioxide": 60.0},
+            "hourly_forecast": [],
+            "updated_at": expired_ts.isoformat(),
+        },
+    )
+
+    def _raise_timeout(request):
+        raise httpx.ReadTimeout("Timed out", request=request)
+
+    transport = httpx.MockTransport(_raise_timeout)
+    async with httpx.AsyncClient(transport=transport) as mock_client:
+        with patch("backend.app.services.env_service.get_http_client", return_value=mock_client):
+            result = await get_live_aqi(lat=28.6139, lon=77.2090, demo_smog=False, db=None)
+
+    assert result["is_stale"] is True
+    assert result["from_cache"] is True
+    assert result["cpcb_naqi"] == 420
 
 
 @pytest.mark.asyncio

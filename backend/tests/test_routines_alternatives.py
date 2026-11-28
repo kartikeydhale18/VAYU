@@ -38,10 +38,17 @@ def test_safest_two_hour_window_logic():
     assert best["label"] == "14:00 – 16:00"
     assert best["avg_pm25"] == 41.0
 
+    # 25+ points must search all pairs including indices 23-24
+    long_hourly = [{"time": f"{h % 24:02d}:00", "pm25": 100.0} for h in range(23)]
+    long_hourly.extend([{"time": "23:00", "pm25": 1.0}, {"time": "00:00", "pm25": 1.0}])
+    long_best = find_safest_two_hour_window(long_hourly)
+    assert long_best is not None
+    assert long_best["avg_pm25"] == 1.0
+
 
 def test_apply_smog_overrides_when_naqi_over_400():
     tasks = build_default_base_tasks()
-    safest = {"start_time": "14:00", "end_time": "16:00", "label": "14:00 – 16:00", "avg_pm25": 180.0}
+    safest = {"start_time": "14:00", "end_time": "16:00", "label": "14:00 – 16:00", "avg_pm25": 300.0}
 
     adapted = apply_smog_overrides(tasks, naqi=435, safest_window=safest)
     walk = next(t for t in adapted if t["task_id"] == "morning_walk")
@@ -51,7 +58,8 @@ def test_apply_smog_overrides_when_naqi_over_400():
     assert walk["is_smog_adapted"] is True
     assert walk["is_indoor"] is True
     assert "SEVERE SMOG NAQI 435" in commute["default_alternative"]
-    assert vent["time_slot"] == "14:00 – 16:00"
+    assert vent["is_smog_adapted"] is True
+    assert "Sealed" in vent["task_title"]
 
 
 @pytest.mark.asyncio

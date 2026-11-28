@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
@@ -40,7 +41,7 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
 
     best_idx = 0
     best_avg = float("inf")
-    limit = min(len(hourly_forecast) - 1, 23)
+    limit = len(hourly_forecast) - 1
 
     for idx in range(limit):
         p1 = float(hourly_forecast[idx].get("pm25", 0.0))
@@ -69,10 +70,12 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
     """Generate default Indian household base tasks with deterministic impact estimates."""
     commute_co2 = calculate_commute_co2_saved_kg("petrol_car", "metro_per_pkm", 10.0, occupancy=1)
     commute_inr = calculate_inr_saved("petrol_car", "metro_per_pkm", 10.0)
-    n95_cig = round(
-        max(0.0, calculate_cigarette_equivalents(120.0, "none") - calculate_cigarette_equivalents(120.0, "fitted_n95_ffp2")),
-        2,
+    daily_n95_cig_diff = max(
+        0.0,
+        calculate_cigarette_equivalents(120.0, "none") - calculate_cigarette_equivalents(120.0, "fitted_n95_ffp2"),
     )
+    walk_cig = round(daily_n95_cig_diff * (1.0 / 24.0), 2)     # 1.0 hr morning walk
+    commute_cig = round(daily_n95_cig_diff * (0.75 / 24.0), 2) # 45 min commute
     city_label = household.city if household else "Home"
 
     return [
@@ -84,7 +87,7 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
             "default_alternative": "Shift to afternoon dispersion window or indoor stretching",
             "status": "pending",
             "is_smog_adapted": False,
-            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 0.0, "cigarettes_avoided": n95_cig},
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 0.0, "cigarettes_avoided": walk_cig},
         },
         {
             "task_id": "daily_commute",
@@ -94,7 +97,7 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
             "default_alternative": "Metro / AC Bus + Fitted N95 mask",
             "status": "pending",
             "is_smog_adapted": False,
-            "impact_factor": {"co2_saved_kg": commute_co2, "inr_saved": commute_inr, "cigarettes_avoided": n95_cig},
+            "impact_factor": {"co2_saved_kg": commute_co2, "inr_saved": commute_inr, "cigarettes_avoided": commute_cig},
         },
         {
             "task_id": "kitchen_tadka",
@@ -104,7 +107,7 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
             "default_alternative": "Run kitchen exhaust fan + cover pan during tadka",
             "status": "pending",
             "is_smog_adapted": False,
-            "impact_factor": {"co2_saved_kg": 0.15, "inr_saved": 10.0, "cigarettes_avoided": 0.8},
+            "impact_factor": {"co2_saved_kg": 0.15, "inr_saved": 10.0, "cigarettes_avoided": 0.12},
         },
         {
             "task_id": "home_ventilation",
@@ -114,7 +117,7 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
             "default_alternative": "Open windows only during lowest-PM2.5 2-hr window",
             "status": "pending",
             "is_smog_adapted": False,
-            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 25.0, "cigarettes_avoided": 1.1},
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 25.0, "cigarettes_avoided": 0.15},
         },
         {
             "task_id": "evening_indoor_sweep",
@@ -124,7 +127,7 @@ def build_default_base_tasks(household: Optional[Household] = None) -> List[Dict
             "default_alternative": "Wet-mop floors instead of dry broom; skip mosquito coils",
             "status": "pending",
             "is_smog_adapted": False,
-            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 15.0, "cigarettes_avoided": 1.5},
+            "impact_factor": {"co2_saved_kg": 0.0, "inr_saved": 15.0, "cigarettes_avoided": 0.25},
         },
     ]
 
@@ -142,8 +145,16 @@ def apply_smog_overrides(
     is_severe = naqi > 400
 
     for task in adapted:
-        if task.get("task_id") == "home_ventilation" and safest_window:
-            task["time_slot"] = safest_window["label"]
+        if task.get("task_id") == "home_ventilation":
+            window_pm25 = float(safest_window.get("avg_pm25", 0.0)) if safest_window else None
+            if is_severe or (window_pm25 is not None and window_pm25 > 120.0):
+                task["is_smog_adapted"] = True
+                task["task_title"] = "Keep Windows Sealed (High Outdoor PM2.5)"
+                task["default_alternative"] = (
+                    "Avoid opening windows while outdoor PM2.5 > 120 µg/m³; run HEPA purifier or wet-mop indoors"
+                )
+            elif safest_window:
+                task["time_slot"] = safest_window["label"]
 
         if is_severe and not task.get("is_indoor", False):
             task["is_smog_adapted"] = True
@@ -194,7 +205,7 @@ async def get_or_create_daily_routine(
                     task_title=t["task_title"],
                     is_indoor=t["is_indoor"],
                     default_alternative=t["default_alternative"],
-                    impact_factor=t["impact_factor"],
+                    impact_factor={**t["impact_factor"], "task_key": t["task_id"]},
                 )
             )
         await db.flush()
@@ -202,14 +213,16 @@ async def get_or_create_daily_routine(
     else:
         tasks_to_clone = [
             {
-                "task_id": str(row.id),
+                "task_id": str((row.impact_factor or {}).get("task_key") or row.id),
                 "time_slot": row.time_slot,
                 "task_title": row.task_title,
                 "is_indoor": row.is_indoor,
                 "default_alternative": row.default_alternative,
                 "status": "pending",
                 "is_smog_adapted": False,
-                "impact_factor": row.impact_factor or {},
+                "impact_factor": {
+                    k: v for k, v in (row.impact_factor or {}).items() if k != "task_key"
+                },
             }
             for row in base_rows
         ]
@@ -223,9 +236,19 @@ async def get_or_create_daily_routine(
         tasks=adapted_tasks,
     )
     db.add(daily)
-    await db.commit()
-    await db.refresh(daily)
-    return daily
+    try:
+        await db.commit()
+        await db.refresh(daily)
+        return daily
+    except IntegrityError:
+        await db.rollback()
+        conflict_res = await db.execute(
+            select(DailyRoutine).where(
+                DailyRoutine.household_id == household.id,
+                DailyRoutine.date == routine_date,
+            )
+        )
+        return conflict_res.scalar_one()
 
 
 async def perform_task_action(
@@ -238,10 +261,12 @@ async def perform_task_action(
 ) -> Optional[DailyRoutine]:
     """Mark a task 'done' or 'swapped' in daily_routines and record an ActionLog entry."""
     res = await db.execute(
-        select(DailyRoutine).where(
+        select(DailyRoutine)
+        .where(
             DailyRoutine.household_id == household_id,
             DailyRoutine.date == routine_date,
         )
+        .with_for_update()
     )
     daily = res.scalar_one_or_none()
     if not daily:
@@ -249,9 +274,17 @@ async def perform_task_action(
 
     updated_tasks = deepcopy(daily.tasks or [])
     matched_task: Optional[Dict[str, Any]] = None
+    new_status = "done" if action == "done" else "swapped"
+    prev_status = "pending"
+
     for task in updated_tasks:
         if task.get("task_id") == task_id:
-            task["status"] = "done" if action == "done" else "swapped"
+            prev_status = task.get("status", "pending")
+            if prev_status == new_status and (
+                new_status != "swapped" or task.get("chosen_alternative") == chosen_alternative
+            ):
+                return daily
+            task["status"] = new_status
             if chosen_alternative:
                 task["chosen_alternative"] = chosen_alternative
             matched_task = task
@@ -261,16 +294,18 @@ async def perform_task_action(
         return None
 
     daily.tasks = updated_tasks
-    impact = matched_task.get("impact_factor") or {}
-    log = ActionLog(
-        household_id=household_id,
-        task_title=matched_task.get("task_title", task_id),
-        chosen_alternative=chosen_alternative or matched_task.get("default_alternative"),
-        co2_saved_kg=float(impact.get("co2_saved_kg", 0.0)),
-        inr_saved=float(impact.get("inr_saved", 0.0)),
-        cigarettes_avoided=float(impact.get("cigarettes_avoided", 0.0)),
-    )
-    db.add(log)
+    # Award ActionLog credit only once when transitioning from pending -> done/swapped
+    if prev_status == "pending":
+        impact = matched_task.get("impact_factor") or {}
+        log = ActionLog(
+            household_id=household_id,
+            task_title=matched_task.get("task_title", task_id),
+            chosen_alternative=chosen_alternative or matched_task.get("default_alternative"),
+            co2_saved_kg=float(impact.get("co2_saved_kg", 0.0)),
+            inr_saved=float(impact.get("inr_saved", 0.0)),
+            cigarettes_avoided=float(impact.get("cigarettes_avoided", 0.0)),
+        )
+        db.add(log)
     await db.commit()
     await db.refresh(daily)
     return daily

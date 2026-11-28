@@ -53,12 +53,20 @@ def _build_indian_hacks(
     hacks: List[Dict[str, str]] = []
 
     if not has_exhaust and cooking_fuel in ("lpg", "png", "kerosene", "solid_biomass"):
-        hacks.append({
-            "id": "tadka_cross_vent",
-            "title": "Cross-ventilate during tadka & frying",
-            "impact": "Cuts peak indoor PM2.5 spikes by ~40% without hardware",
-            "category": "kitchen",
-        })
+        if outdoor_pm25 <= 120:
+            hacks.append({
+                "id": "tadka_cross_vent",
+                "title": "Cross-ventilate during tadka & frying",
+                "impact": "Cuts peak indoor PM2.5 spikes by ~40% without hardware",
+                "category": "kitchen",
+            })
+        else:
+            hacks.append({
+                "id": "tadka_non_combustion",
+                "title": "Use electric induction, kettle, or no-cook meals when windows stay closed",
+                "impact": "Avoids indoor NO₂ & CO buildup from fuel-burning cooking without exhaust",
+                "category": "kitchen",
+            })
 
     if outdoor_pm25 > 60:
         hacks.append({
@@ -77,20 +85,36 @@ def _build_indian_hacks(
         })
 
     if floor_level in ("ground", "low") or "main_road" in micro_env_tags or "construction_nearby" in micro_env_tags:
-        hacks.append({
-            "id": "door_mat_window",
-            "title": "Ventilate only in the 2-hr afternoon window + damp doormat",
-            "impact": "Blocks coarse road/construction dust from entering lower floors",
-            "category": "ventilation",
-        })
+        if outdoor_pm25 <= 120:
+            hacks.append({
+                "id": "door_mat_window",
+                "title": "Ventilate only when outdoor PM2.5 is below 120 µg/m³ + damp doormat",
+                "impact": "Limits road/construction dust while refreshing indoor air",
+                "category": "ventilation",
+            })
+        else:
+            hacks.append({
+                "id": "seal_lower_floor",
+                "title": "Keep lower-floor windows sealed + place damp doormat",
+                "impact": "Blocks severe outdoor road/construction smog from entering indoors",
+                "category": "ventilation",
+            })
 
     if not hacks:
-        hacks.append({
-            "id": "afternoon_vent",
-            "title": "Open windows during the lowest-PM2.5 afternoon window",
-            "impact": "Refreshes indoor oxygen while keeping particulate infiltration low",
-            "category": "ventilation",
-        })
+        if outdoor_pm25 <= 120:
+            hacks.append({
+                "id": "afternoon_vent",
+                "title": "Cross-ventilate when outdoor PM2.5 is low (< 120 µg/m³)",
+                "impact": "Refreshes indoor oxygen while keeping particulate infiltration low",
+                "category": "ventilation",
+            })
+        else:
+            hacks.append({
+                "id": "keep_sealed_high_aqi",
+                "title": "Keep windows closed until outdoor PM2.5 drops below 120 µg/m³",
+                "impact": "Prevents heavy outdoor smog from raising indoor PM2.5",
+                "category": "ventilation",
+            })
 
     return hacks[:4]
 

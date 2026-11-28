@@ -1,0 +1,342 @@
+"""
+Dual-LLM Router (Gemini Primary Generator + Groq Fast Safety/Grounding Critic)
+with mutual HTTP 429 / timeout fallback and zero-LLM-math deterministic tool execution.
+"""
+
+import json
+import re
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.agents.tools import TOOL_DECLARATIONS, execute_tool
+from backend.app.core.config import settings
+from backend.app.models.user import Household
+from backend.app.schemas.chat import CriticVerdict
+
+
+class LLMProviderError(Exception):
+    """Raised when an upstream LLM provider fails or returns HTTP 429."""
+
+    def __init__(self, provider: str, status_code: Optional[int], detail: str):
+        super().__init__(detail)
+        self.provider = provider
+        self.status_code = status_code
+
+
+def build_compact_context(
+    from_screen: str,
+    live_naqi: int,
+    severe_smog: bool,
+    household: Household,
+    vulnerabilities: List[str],
+) -> Dict[str, Any]:
+    """Build compact (~150-token) context payload for Generator and Critic."""
+    return {
+        "from_screen": from_screen,
+        "city": household.city,
+        "pin_code": household.pin_code,
+        "live_naqi": live_naqi,
+        "severe_smog_flag": severe_smog or live_naqi > 400,
+        "has_purifier": household.has_air_purifier,
+        "vulnerabilities": vulnerabilities,
+    }
+
+
+def should_verify(context: Dict[str, Any], tool_called: bool) -> bool:
+    """
+    Smart Routing:
+    Verify high-stakes turns (Severe Smog, NAQI > 300, vulnerable members, or tool executed).
+    Skip Critic on casual/low-stakes turns to save latency & Groq quota.
+    """
+    if tool_called:
+        return True
+    if context.get("severe_smog_flag") or int(context.get("live_naqi", 0)) > 300:
+        return True
+    if context.get("vulnerabilities"):
+        return True
+    return False
+
+
+def _system_prompt(context: Dict[str, Any], correction_note: Optional[str] = None) -> str:
+    base = (
+        "You are VAYU, an Indian urban air-quality & clean-routine assistant. "
+        "Respond concisely in the user's language (English or Hinglish code-switching). "
+        "NEVER invent AQI, PM2.5, CO2, or INR numbers—always call tools when data or routine edits are needed. "
+        f"Context: city={context['city']} (PIN {context['pin_code']}), NAQI={context['live_naqi']}, "
+        f"severe_smog={context['severe_smog_flag']}, vulnerabilities={context['vulnerabilities']}, "
+        f"screen={context['from_screen']}."
+    )
+    if correction_note:
+        base += f"\nCRITICAL SAFETY/GROUNDING CORRECTION: {correction_note}"
+    return base
+
+
+async def _call_gemini(
+    messages: List[Dict[str, Any]],
+    system_instruction: str,
+) -> Dict[str, Any]:
+    if not settings.GEMINI_API_KEY:
+        raise LLMProviderError("gemini", None, "GEMINI_API_KEY not configured")
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.GEMINI_MODEL}:generateContent"
+    )
+    payload = {
+        "system_instruction": {"parts": [{"text": system_instruction}]},
+        "contents": messages,
+        "tools": [{"function_declarations": TOOL_DECLARATIONS}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 450},
+    }
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        try:
+            resp = await client.post(
+                url,
+                headers={"x-goog-api-key": settings.GEMINI_API_KEY},
+                json=payload,
+            )
+        except httpx.TimeoutException as exc:
+            raise LLMProviderError("gemini", 504, f"Gemini timeout: {exc}") from exc
+
+    if resp.status_code == 429 or resp.status_code >= 500:
+        raise LLMProviderError("gemini", resp.status_code, f"Gemini HTTP {resp.status_code}")
+    resp.raise_for_status()
+    return resp.json()
+
+
+async def _run_gemini_with_tools(
+    user_message: str,
+    context: Dict[str, Any],
+    household: Household,
+    db: AsyncSession,
+    correction_note: Optional[str] = None,
+) -> Tuple[str, List[Dict[str, Any]], bool]:
+    """Execute Gemini generator with up to 2 tool-call rounds."""
+    contents: List[Dict[str, Any]] = [{"role": "user", "parts": [{"text": user_message}]}]
+    tool_outputs: List[Dict[str, Any]] = []
+    routine_updated = False
+    sys_prompt = _system_prompt(context, correction_note)
+
+    for _ in range(3):
+        data = await _call_gemini(contents, sys_prompt)
+        candidates = data.get("candidates") or []
+        parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+
+        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        if not fn_calls:
+            text_parts = [p.get("text", "") for p in parts if "text" in p]
+            return "".join(text_parts).strip() or "I am ready to help with your air quality and routine.", tool_outputs, routine_updated
+
+        contents.append({"role": "model", "parts": parts})
+        fn_responses = []
+        for fc in fn_calls:
+            fn_name = fc["name"]
+            fn_args = fc.get("args") or {}
+            try:
+                result, mutated = await execute_tool(fn_name, fn_args, household, db)
+            except Exception as exc:
+                result, mutated = {"error": str(exc)}, False
+            routine_updated = routine_updated or mutated
+            tool_outputs.append({"tool": fn_name, "output": result})
+            fn_responses.append({
+                "functionResponse": {"name": fn_name, "response": {"result": result}}
+            })
+        contents.append({"role": "user", "parts": fn_responses})
+
+    return "Routine check complete.", tool_outputs, routine_updated
+
+
+async def _call_groq_chat(
+    model: str,
+    messages: List[Dict[str, Any]],
+    tools: Optional[List[Dict[str, Any]]] = None,
+    timeout: float = 10.0,
+    response_format: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    if not settings.GROQ_API_KEY:
+        raise LLMProviderError("groq", None, "GROQ_API_KEY not configured")
+
+    payload: Dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": 450,
+    }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    if response_format:
+        payload["response_format"] = response_format
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        try:
+            resp = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
+                json=payload,
+            )
+        except httpx.TimeoutException as exc:
+            raise LLMProviderError("groq", 504, f"Groq timeout: {exc}") from exc
+
+    if resp.status_code == 429 or resp.status_code >= 500:
+        raise LLMProviderError("groq", resp.status_code, f"Groq HTTP {resp.status_code}")
+    resp.raise_for_status()
+    return resp.json()
+
+
+async def _run_groq_fallback_generator(
+    user_message: str,
+    context: Dict[str, Any],
+    household: Household,
+    db: AsyncSession,
+) -> Tuple[str, List[Dict[str, Any]], bool]:
+    """Fallback Generator using Groq 70B when Gemini hits HTTP 429 or times out."""
+    openai_tools = [{"type": "function", "function": t} for t in TOOL_DECLARATIONS]
+    messages: List[Dict[str, Any]] = [
+        {"role": "system", "content": _system_prompt(context)},
+        {"role": "user", "content": user_message},
+    ]
+    tool_outputs: List[Dict[str, Any]] = []
+    routine_updated = False
+
+    for _ in range(3):
+        data = await _call_groq_chat(settings.GROQ_FALLBACK_MODEL, messages, tools=openai_tools)
+        msg = data["choices"][0]["message"]
+        tool_calls = msg.get("tool_calls") or []
+        if not tool_calls:
+            return (msg.get("content") or "").strip(), tool_outputs, routine_updated
+
+        messages.append(msg)
+        for tc in tool_calls:
+            fn_name = tc["function"]["name"]
+            raw_args = json.loads(tc["function"].get("arguments") or "{}")
+            try:
+                result, mutated = await execute_tool(fn_name, raw_args, household, db)
+            except Exception as exc:
+                result, mutated = {"error": str(exc)}, False
+            routine_updated = routine_updated or mutated
+            tool_outputs.append({"tool": fn_name, "output": result})
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tc["id"],
+                "content": json.dumps(result),
+            })
+
+    return "Routine check complete.", tool_outputs, routine_updated
+
+
+async def run_critic(
+    tool_outputs: List[Dict[str, Any]],
+    context: Dict[str, Any],
+    generator_draft: str,
+) -> CriticVerdict:
+    """
+    Fast Safety & Grounding Critic (Groq llama-3.1-8b-instant, 3s timeout).
+    Checks numerical grounding against tool_outputs and vulnerability safety.
+    """
+    critic_payload = {
+        "tool_output_json": tool_outputs,
+        "household_vulnerabilities": context.get("vulnerabilities", []),
+        "live_naqi": context.get("live_naqi"),
+        "generator_draft": generator_draft,
+    }
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a strict safety & grounding critic for VAYU. "
+                "Reply ONLY with valid JSON: {\"approved\": true/false, \"issue\": null or short reason}. "
+                "Reject ONLY if generator_draft invents numbers contradicting tool_output_json/live_naqi, "
+                "or advises unsafe outdoor exercise when live_naqi > 300 or household has asthma/senior/infant."
+            ),
+        },
+        {"role": "user", "content": json.dumps(critic_payload)},
+    ]
+
+    data = await _call_groq_chat(
+        model=settings.GROQ_CRITIC_MODEL,
+        messages=messages,
+        timeout=3.0,
+        response_format={"type": "json_object"},
+    )
+    raw_content = data["choices"][0]["message"]["content"]
+    match = re.search(r"\{.*\}", raw_content, re.DOTALL)
+    parsed = json.loads(match.group(0) if match else raw_content)
+    return CriticVerdict(**parsed)
+
+
+def _sse_event(event: str, data: Dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+async def stream_dual_llm_response(
+    user_message: str,
+    context: Dict[str, Any],
+    household: Household,
+    db: AsyncSession,
+) -> AsyncGenerator[str, None]:
+    """Orchestrate Gemini Generator + Groq Critic + mutual 429 fallback over SSE."""
+    yield _sse_event("status", {"message": "Checking context & air quality..."})
+
+    used_fallback = False
+    try:
+        draft, tool_outputs, routine_updated = await _run_gemini_with_tools(
+            user_message=user_message,
+            context=context,
+            household=household,
+            db=db,
+        )
+    except LLMProviderError:
+        used_fallback = True
+        yield _sse_event("status", {"message": "Switching to backup AI model..."})
+        try:
+            draft, tool_outputs, routine_updated = await _run_groq_fallback_generator(
+                user_message=user_message,
+                context=context,
+                household=household,
+                db=db,
+            )
+        except LLMProviderError:
+            yield _sse_event(
+                "error",
+                {
+                    "message": (
+                        "AI assistants are temporarily rate-limited or unconfigured. "
+                        "Live CPCB NAQI, Indoor Risk, and manual Routine checklists remain 100% operational."
+                    )
+                },
+            )
+            yield _sse_event("done", {"routine_updated": False})
+            return
+
+    # Smart Routing: run Groq 8B Critic only on high-stakes turns when Gemini was primary
+    if not used_fallback and should_verify(context, tool_called=bool(tool_outputs)):
+        yield _sse_event("status", {"message": "Verifying safety & numbers..."})
+        try:
+            verdict = await run_critic(tool_outputs=tool_outputs, context=context, generator_draft=draft)
+            if not verdict.approved and verdict.issue:
+                yield _sse_event("status", {"message": "Refining safety guidance..."})
+                draft, retry_outputs, retry_mutated = await _run_gemini_with_tools(
+                    user_message=user_message,
+                    context=context,
+                    household=household,
+                    db=db,
+                    correction_note=verdict.issue,
+                )
+                tool_outputs.extend(retry_outputs)
+                routine_updated = routine_updated or retry_mutated
+        except (LLMProviderError, Exception):
+            # Groq Critic outage degrades gracefully to solo Gemini draft
+            pass
+
+    if routine_updated:
+        yield _sse_event("routine_updated", {"routine_updated": True})
+
+    # Stream draft tokens smoothly over SSE
+    words = draft.split(" ")
+    for idx, word in enumerate(words):
+        chunk = word if idx == 0 else f" {word}"
+        yield _sse_event("token", {"text": chunk})
+
+    yield _sse_event("done", {"routine_updated": routine_updated})

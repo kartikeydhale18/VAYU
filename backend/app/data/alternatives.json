@@ -56,7 +56,7 @@
     "budget_tier": "mid",
     "cost_inr_min": 9500,
     "cost_inr_max": 12000,
-    "impact_summary": "True HEPA-13 filtration achieving ~8 ACH in a standard 45 m³ Indian bedroom",
+    "impact_summary": "High-efficiency E12-grade filtration achieving ~8 ACH in a standard 45 m³ Indian bedroom",
     "caveat": "Replacement filters cost ₹2,000–₹2,500 every 6–9 months in severe winters"
   },
   {
@@ -217,7 +217,7 @@
     "cost_inr_min": 0,
     "cost_inr_max": 400,
     "impact_summary": "Eliminates concentrated indoor smoke from agarbatti/dhoop sticks",
-    "caveat": "If lighting incense, keep balcony door open for 15 minutes"
+    "caveat": "Avoid burning incense during high outdoor smog; only open doors to air out smoke when outdoor PM2.5 < 120 µg/m³"
   },
   {
     "id": "cleaning_wet_mop",
@@ -237,7 +237,7 @@
     "cost_inr_min": 180,
     "cost_inr_max": 400,
     "impact_summary": "Blocks corridor & main-road smog seepage under main doors overnight",
-    "caveat": "Still open windows briefly during the 2-hr afternoon dispersion window"
+    "caveat": "Only cross-ventilate when outdoor PM2.5 drops below 120 µg/m³; keep sealed during severe smog"
   },
   {
     "id": "cleaning_hepa_vac",

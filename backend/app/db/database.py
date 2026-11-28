@@ -8,6 +8,7 @@ engine = create_async_engine(
     settings.DATABASE_URL,
     echo=False,
     future=True,
+    connect_args={"timeout": 3},
 )
 
 async_session_maker = async_sessionmaker(

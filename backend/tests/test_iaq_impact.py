@@ -39,6 +39,20 @@ def test_iaq_risk_clamped_0_to_100():
     assert severe["risk_band"] == "Severe"
     assert len(severe["top_hacks"]) == 2
 
+    # High outdoor PM2.5 (500) must NOT advise opening windows
+    high_ground = calculate_iaq_risk(
+        outdoor_pm25=500.0,
+        floor_level="ground",
+        cooking_fuel="electric_induction",
+        has_exhaust=True,
+        has_air_purifier=True,
+        purifier_cadr=300.0,
+        room_volume_m3=45.0,
+    )
+    titles = " ".join(h["title"].lower() for h in high_ground["all_hacks"])
+    assert "ventilate only" not in titles
+    assert "sealed" in titles or "closed" in titles
+
 
 def test_all_five_impact_formulas():
     # 1. Inhaled PM2.5 Dose (ug)

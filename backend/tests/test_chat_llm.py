@@ -1,0 +1,149 @@
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+import httpx
+import pytest
+
+from backend.app.agents.llm_router import (
+    LLMProviderError,
+    _call_gemini,
+    _call_groq_chat,
+    run_critic,
+    should_verify,
+    stream_dual_llm_response,
+)
+from backend.app.routers.chat import _enforce_rate_limit, _user_request_timestamps
+from backend.app.schemas.chat import CriticVerdict
+
+
+def _dummy_household():
+    return SimpleNamespace(
+        id="hh-1",
+        city="Pune",
+        pin_code="411001",
+        latitude=18.52,
+        longitude=73.86,
+        has_air_purifier=False,
+    )
+
+
+def test_smart_routing_should_verify():
+    # Casual turn: low NAQI, no vulnerabilities, no tool called -> skip Critic
+    assert should_verify({"live_naqi": 85, "severe_smog_flag": False, "vulnerabilities": []}, False) is False
+    # Tool executed -> always verify
+    assert should_verify({"live_naqi": 85, "severe_smog_flag": False, "vulnerabilities": []}, True) is True
+    # Severe smog -> verify
+    assert should_verify({"live_naqi": 420, "severe_smog_flag": True, "vulnerabilities": []}, False) is True
+    # Vulnerable member -> verify
+    assert should_verify({"live_naqi": 90, "severe_smog_flag": False, "vulnerabilities": ["asthma"]}, False) is True
+
+
+def _collect_token_text(events):
+    text = []
+    for ev in events:
+        if ev.startswith("event: token\n"):
+            data_line = ev.splitlines()[1][5:].strip()
+            text.append(json.loads(data_line)["text"])
+    return "".join(text)
+
+
+@pytest.mark.asyncio
+async def test_critic_rejection_triggers_single_regeneration():
+    hh = _dummy_household()
+    ctx = {"city": "Pune", "pin_code": "411001", "live_naqi": 350, "severe_smog_flag": False, "vulnerabilities": ["asthma"], "from_screen": "routines"}
+
+    gemini_mock = AsyncMock(
+        side_effect=[
+            ("Go jog outside at 6 AM.", [{"tool": "get_aqi_forecast", "output": {"cpcb_naqi": 350}}], False),
+            ("AQI is 350 (Very Poor). Do indoor yoga instead.", [], True),
+        ]
+    )
+    critic_mock = AsyncMock(return_value=CriticVerdict(approved=False, issue="Unsafe outdoor jog for asthma at NAQI 350"))
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
+         patch("backend.app.agents.llm_router.run_critic", critic_mock):
+        events = [e async for e in stream_dual_llm_response("Walk kab karu?", ctx, hh, db=None)]
+
+    assert gemini_mock.await_count == 2
+    assert critic_mock.await_count == 1
+    assert "indoor yoga" in _collect_token_text(events)
+    assert "event: routine_updated" in "".join(events)
+
+
+@pytest.mark.asyncio
+async def test_gemini_429_fails_over_to_groq_70b():
+    hh = _dummy_household()
+    ctx = {"city": "Delhi", "pin_code": "110001", "live_naqi": 410, "severe_smog_flag": True, "vulnerabilities": [], "from_screen": "overview"}
+
+    gemini_mock = AsyncMock(side_effect=LLMProviderError("gemini", 429, "Quota exceeded"))
+    groq_mock = AsyncMock(return_value=("Groq backup: Keep windows closed.", [], False))
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
+         patch("backend.app.agents.llm_router._run_groq_fallback_generator", groq_mock):
+        events = [e async for e in stream_dual_llm_response("Status?", ctx, hh, db=None)]
+
+    assert groq_mock.await_count == 1
+    assert "Groq backup" in _collect_token_text(events)
+
+
+@pytest.mark.asyncio
+async def test_dual_429_degrades_gracefully():
+    hh = _dummy_household()
+    ctx = {"city": "Delhi", "pin_code": "110001", "live_naqi": 410, "severe_smog_flag": True, "vulnerabilities": [], "from_screen": "overview"}
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", AsyncMock(side_effect=LLMProviderError("gemini", 429, "429"))), \
+         patch("backend.app.agents.llm_router._run_groq_fallback_generator", AsyncMock(side_effect=LLMProviderError("groq", 429, "429"))):
+        events = [e async for e in stream_dual_llm_response("Hello", ctx, hh, db=None)]
+
+    joined = "".join(events)
+    assert "event: error" in joined
+    assert "event: done" in joined
+
+
+@pytest.mark.asyncio
+async def test_chat_endpoint_auth_and_validation(client):
+    unauth = await client.post("/api/v1/chat/stream", json={"message": "hello"})
+    assert unauth.status_code == 401
+
+
+def test_chat_rate_limit_15_per_minute():
+    _user_request_timestamps.clear()
+    for _ in range(15):
+        _enforce_rate_limit("user-rate-test")
+    with pytest.raises(Exception) as exc_info:
+        _enforce_rate_limit("user-rate-test")
+    assert exc_info.value.status_code == 429
+    _user_request_timestamps.clear()
+
+
+@pytest.mark.asyncio
+async def test_gemini_and_groq_client_payloads_and_critic_parse():
+    gemini_resp = {
+        "candidates": [{"content": {"parts": [{"text": "Namaste from Gemini"}]}}]
+    }
+    groq_resp = {
+        "choices": [{"message": {"content": '{"approved": true, "issue": null}'}}]
+    }
+
+    with patch("backend.app.agents.llm_router.settings.GEMINI_API_KEY", "test-gem-key"), \
+         patch("backend.app.agents.llm_router.settings.GROQ_API_KEY", "test-groq-key"), \
+         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        mock_post.return_value = httpx.Response(
+            200,
+            json=gemini_resp,
+            request=httpx.Request("POST", "https://generativelanguage.googleapis.com"),
+        )
+        gem_out = await _call_gemini([{"role": "user", "parts": [{"text": "hi"}]}], "sys")
+        assert gem_out["candidates"][0]["content"]["parts"][0]["text"] == "Namaste from Gemini"
+
+        mock_post.return_value = httpx.Response(
+            200,
+            json=groq_resp,
+            request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"),
+        )
+        verdict = await run_critic([], {"vulnerabilities": [], "live_naqi": 100}, "All good")
+        assert verdict.approved is True
+        assert verdict.issue is None
+
+        groq_out = await _call_groq_chat("qwen/qwen3.8-27b", [{"role": "user", "content": "hi"}])
+        assert "choices" in groq_out
