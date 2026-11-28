@@ -59,8 +59,8 @@ async def list_community_reports(
     """Fetch active hazard reports for a PIN code within the last 6 hours."""
     try:
         rows = await get_recent_reports(db=db, pin_code=pin_code)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Community reports temporarily unavailable.") from exc
     return [
         CommunityReportResponse(
             id=str(r.id),
@@ -82,11 +82,5 @@ async def read_community_impact(
     try:
         summary = await get_pin_collective_impact(db=db, pin_code=pin_code)
         return CommunityImpactResponse(**summary)
-    except Exception:
-        return CommunityImpactResponse(
-            pin_code=pin_code,
-            co2_saved_kg=0.0,
-            inr_saved=0.0,
-            total_actions=0,
-            active_reports_6h=0,
-        )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Community impact temporarily unavailable.") from exc

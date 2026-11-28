@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Send, Sparkles, Wind, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { API_BASE_URL } from '../services/api';
 
 interface ChatMessage {
   id: string;
@@ -59,7 +60,7 @@ export const Chat: React.FC = () => {
 
     try {
       const token = localStorage.getItem('vayu_token');
-      const response = await fetch('/api/v1/chat/stream', {
+      const response = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -80,6 +81,7 @@ export const Chat: React.FC = () => {
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, text: errText, isError: true } : m))
         );
+        setAnnouncement(errText);
         setStatusText(null);
         setIsStreaming(false);
         return;
@@ -155,17 +157,19 @@ export const Chat: React.FC = () => {
         setAnnouncement(streamedText.trim());
       }
     } catch {
+      const connErr = 'Connection interrupted. Live CPCB NAQI and manual routines remain operational.';
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
             ? {
                 ...m,
-                text: 'Connection interrupted. Live CPCB NAQI and manual routines remain operational.',
+                text: connErr,
                 isError: true,
               }
             : m
         )
       );
+      setAnnouncement(connErr);
     } finally {
       setStatusText(null);
       setIsStreaming(false);

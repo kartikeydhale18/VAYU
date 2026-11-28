@@ -23,6 +23,7 @@ export const HighAQISafetyModal: React.FC<HighAQISafetyModalProps> = ({
   category,
   onClose,
 }) => {
+  const modalRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
 
@@ -39,6 +40,26 @@ export const HighAQISafetyModal: React.FC<HighAQISafetyModalProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         onCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const focusable = Array.from(
+          modalRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !modalRef.current.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey);
@@ -60,7 +81,7 @@ export const HighAQISafetyModal: React.FC<HighAQISafetyModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg rounded-2xl border-2 border-red-500/60 bg-white dark:bg-[#12151E] p-6 shadow-2xl space-y-4">
+      <div ref={modalRef} className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border-2 border-red-500/60 bg-white dark:bg-[#12151E] p-6 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-red-50 border border-red-200 text-red-600 dark:bg-red-500/15 dark:border-red-500/40 dark:text-red-400 flex items-center justify-center shrink-0">

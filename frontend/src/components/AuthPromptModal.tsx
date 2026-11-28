@@ -77,7 +77,7 @@ export const AuthPromptModal: React.FC<AuthPromptModalProps> = ({
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-md bg-white dark:bg-[#12151E] rounded-2xl p-6 shadow-2xl border border-slate-200 dark:border-white/15 space-y-4"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#12151E] rounded-2xl p-6 shadow-2xl border border-slate-200 dark:border-white/15 space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">

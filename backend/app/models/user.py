@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, String, DateTime, Boolean, Float, Integer, ForeignKey, JSON
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship
+from backend.app.core.security import EncryptedJSON
 from backend.app.db.database import Base
 
 
@@ -30,7 +31,7 @@ class Household(Base):
     pin_code = Column(String(10), nullable=False, index=True)
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
-    micro_env_tags = Column(JSON, default=list)
+    micro_env_tags = Column(EncryptedJSON, default=list)
     floor_level = Column(String(50), default="mid")
     cooking_fuel = Column(String(50), default="lpg")
     has_exhaust = Column(Boolean, default=True)
@@ -52,7 +53,7 @@ class FamilyMember(Base):
     household_id = Column(PG_UUID(as_uuid=False), ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     label = Column(String(100), nullable=False)
     age_group = Column(String(50), nullable=False)  # infant_0_5, child_6_17, adult_18_59, senior_60_plus
-    sensitivities = Column(JSON, default=list)      # asthma, allergic_rhinitis, copd_heart, pregnant
+    sensitivities = Column(EncryptedJSON, default=list)      # asthma, allergic_rhinitis, copd_heart, pregnant
     primary_commute = Column(String(50), default="walk_bicycle")
     daily_distance_km = Column(Float, default=0.0)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

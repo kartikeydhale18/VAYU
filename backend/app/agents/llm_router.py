@@ -222,11 +222,13 @@ async def _run_groq_fallback_generator(
         messages.append(msg)
         for tc in tool_calls:
             fn_name = tc["function"]["name"]
-            raw_args = json.loads(tc["function"].get("arguments") or "{}")
             try:
+                raw_args = json.loads(tc["function"].get("arguments") or "{}")
+                if not isinstance(raw_args, dict):
+                    raise ValueError("Tool arguments must be a JSON object")
                 result, mutated = await execute_tool(fn_name, raw_args, household, db)
             except Exception as exc:
-                result, mutated = {"error": str(exc)}, False
+                result, mutated = {"error": f"Tool error: {exc}"}, False
             state["routine_updated"] = state["routine_updated"] or mutated
             state["tool_outputs"].append({"tool": fn_name, "output": result})
             messages.append({
@@ -356,7 +358,7 @@ async def stream_dual_llm_response(
             # Critic unavailable -> degrade gracefully to solo Gemini draft
             verdict = None
 
-        if verdict is not None and not verdict.approved and verdict.issue:
+        if verdict is not None and not verdict.approved:
             yield _sse_event("status", {"message": "Refining safety guidance..."})
             try:
                 draft, retry_outs, retry_mutated = await _run_gemini_with_tools(
@@ -365,7 +367,10 @@ async def stream_dual_llm_response(
                     household=household,
                     db=db,
                     turn_state=turn_state,
-                    correction_note=verdict.issue,
+                    correction_note=(
+                        verdict.issue
+                        or "Ensure advice strictly follows CPCB NAQI safety thresholds and matches tool outputs."
+                    ),
                 )
                 if retry_mutated:
                     turn_state["routine_updated"] = True

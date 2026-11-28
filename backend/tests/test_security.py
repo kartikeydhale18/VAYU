@@ -53,3 +53,26 @@ def test_jwt_tampered_raises_401():
     with pytest.raises(HTTPException) as exc_info:
         decode_access_token(tampered)
     assert exc_info.value.status_code == 401
+
+
+def test_aes256_gcm_field_encryption_and_legacy_passthrough():
+    from backend.app.core.security import EncryptedJSON, decrypt_text, encrypt_text
+
+    secret = "asthma_patient_sensitive_note"
+    encrypted = encrypt_text(secret)
+    assert encrypted is not None
+    assert encrypted.startswith("enc::v1::")
+    assert secret not in encrypted
+    assert decrypt_text(encrypted) == secret
+
+    # Legacy unencrypted values pass through unchanged
+    assert decrypt_text("legacy_plaintext") == "legacy_plaintext"
+    assert decrypt_text(None) is None
+
+    # EncryptedJSON TypeDecorator roundtrip + legacy list passthrough
+    col = EncryptedJSON()
+    bound = col.process_bind_param(["asthma", "pregnant"], None)
+    assert isinstance(bound, dict)
+    assert isinstance(bound["_enc"], str) and bound["_enc"].startswith("enc::v1::")
+    assert col.process_result_value(bound, None) == ["asthma", "pregnant"]
+    assert col.process_result_value(["asthma"], None) == ["asthma"]

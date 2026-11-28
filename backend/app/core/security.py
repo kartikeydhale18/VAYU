@@ -1,17 +1,23 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+import base64
 import hashlib
 import hmac
+import json
+import logging
 import os
-import base64
 import bcrypt
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jose import jwt, JWTError
 from fastapi import HTTPException, status
+from sqlalchemy import JSON
+from sqlalchemy.types import TypeDecorator
 from backend.app.core.config import settings
 
+logger = logging.getLogger("vayu.security")
+
 try:
-    from argon2 import PasswordHasher
-    from argon2.exceptions import VerifyMismatchError
+    from argon2 import PasswordHasher  # type: ignore[import-not-found]
     _argon2_hasher = PasswordHasher(
         time_cost=3,
         memory_cost=65536,  # 64 MiB
@@ -95,3 +101,68 @@ def decode_access_token(token: str) -> Dict[str, Any]:
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+_ENC_PREFIX = "enc::v1::"
+
+
+def _get_aes256_key() -> bytes:
+    """Derive a 32-byte AES-256 key from DATA_ENCRYPTION_KEY or JWT_SECRET_KEY."""
+    raw_secret = (settings.DATA_ENCRYPTION_KEY or "").strip()
+    if raw_secret:
+        try:
+            decoded = base64.urlsafe_b64decode(raw_secret.encode("ascii"))
+            if len(decoded) == 32:
+                return decoded
+        except Exception:
+            pass
+        return hashlib.sha256(raw_secret.encode("utf-8")).digest()
+    return hashlib.sha256(f"{settings.JWT_SECRET_KEY}:vayu-aes256-gcm".encode("utf-8")).digest()
+
+
+def encrypt_text(plaintext: Optional[str]) -> Optional[str]:
+    """Encrypt text with AES-256-GCM (authenticated encryption)."""
+    if plaintext is None or plaintext == "" or plaintext.startswith(_ENC_PREFIX):
+        return plaintext
+    aesgcm = AESGCM(_get_aes256_key())
+    nonce = os.urandom(12)
+    ct = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
+    token = base64.urlsafe_b64encode(nonce + ct).decode("ascii")
+    return f"{_ENC_PREFIX}{token}"
+
+
+def decrypt_text(value: Optional[str]) -> Optional[str]:
+    """Decrypt AES-256-GCM ciphertext; returns legacy plaintext values unchanged."""
+    if value is None or not value.startswith(_ENC_PREFIX):
+        return value
+    try:
+        raw = base64.urlsafe_b64decode(value[len(_ENC_PREFIX):].encode("ascii"))
+        nonce, ct = raw[:12], raw[12:]
+        aesgcm = AESGCM(_get_aes256_key())
+        return aesgcm.decrypt(nonce, ct, None).decode("utf-8")
+    except Exception as exc:
+        logger.warning("Failed to decrypt field (%r); returning raw value.", exc)
+        return value
+
+
+class EncryptedJSON(TypeDecorator):
+    """
+    Transparently encrypts JSON values with AES-256-GCM before storing in PostgreSQL
+    and decrypts them on read, while remaining backward-compatible with plaintext rows.
+    """
+
+    impl = JSON
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        if value is None:
+            return None
+        serialized = json.dumps(value, separators=(",", ":"))
+        return {"_enc": encrypt_text(serialized)}
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        if isinstance(value, dict) and isinstance(value.get("_enc"), str):
+            decrypted = decrypt_text(value["_enc"])
+            if decrypted and not decrypted.startswith(_ENC_PREFIX):
+                return json.loads(decrypted)
+        return value

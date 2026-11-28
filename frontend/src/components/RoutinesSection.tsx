@@ -198,6 +198,15 @@ export const RoutinesSection: React.FC<RoutinesSectionProps> = ({
           )}
         </div>
 
+        {actionMutation.isError && (
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-400/30 dark:text-red-300 text-xs"
+          >
+            Could not update routine task. Please check your connection and try again.
+          </div>
+        )}
+
         {routineLoading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((n) => (

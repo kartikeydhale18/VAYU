@@ -53,6 +53,11 @@ def test_iaq_risk_clamped_0_to_100():
     assert "ventilate only" not in titles
     assert "sealed" in titles or "closed" in titles
 
+    # Duplicate micro_env_tags must only be counted once
+    single_tag = calculate_iaq_risk(outdoor_pm25=250.0, micro_env_tags=["green_belt"])
+    dup_tags = calculate_iaq_risk(outdoor_pm25=250.0, micro_env_tags=["green_belt"] * 10)
+    assert single_tag["iaq_risk_score"] == dup_tags["iaq_risk_score"]
+
 
 def test_all_five_impact_formulas():
     # 1. Inhaled PM2.5 Dose (ug)

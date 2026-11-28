@@ -64,6 +64,18 @@ def test_safest_two_hour_window_logic():
     ]
     assert find_safest_two_hour_window(non_consecutive) is None
 
+    # Gap after consecutive pair must derive end_time from last included hour (+1h), not next array item
+    gap_after = [
+        {"time": "06:00", "pm25": 20.0},
+        {"time": "07:00", "pm25": 20.0},
+        {"time": "10:00", "pm25": 20.0},
+    ]
+    gap_res = find_safest_two_hour_window(gap_after)
+    assert gap_res is not None
+    assert gap_res["duration_hours"] == 2
+    assert gap_res["end_time"] == "08:00"
+    assert gap_res["label"] == "06:00 – 08:00"
+
     # Equally clean afternoon hours (1 PM - 4 PM at ~22-23 ug/m3) expand beyond 2 hrs
     flat_clean = [
         {"time": "12:00", "pm25": 48.0},
@@ -104,6 +116,19 @@ def test_apply_smog_overrides_and_recovery():
     assert walk_rec["is_indoor"] is False
     assert vent_rec["is_smog_adapted"] is False
     assert "Cross-Ventilate" in vent_rec["task_title"]
+
+    # Window averaging <= 120 (avg 110) but containing a 200 ug/m3 hour must still block ventilation
+    mixed_window = find_safest_two_hour_window([
+        {"time": "06:00", "pm25": 20.0},
+        {"time": "07:00", "pm25": 200.0},
+    ])
+    assert mixed_window is not None
+    assert mixed_window["avg_pm25"] == 110.0
+    assert mixed_window["max_pm25"] == 200.0
+    blocked_mixed = apply_smog_overrides(build_default_base_tasks(), naqi=200, safest_window=mixed_window)
+    vent_mixed = next(t for t in blocked_mixed if t["task_id"] == "home_ventilation")
+    assert vent_mixed["is_smog_adapted"] is True
+    assert "Sealed" in vent_mixed["task_title"]
 
 
 @pytest.mark.asyncio

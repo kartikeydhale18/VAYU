@@ -134,14 +134,12 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
             end_idx += 1
 
     duration_hours = end_idx - start_idx + 1
-    avg_pm = sum(float(hourly_forecast[i].get("pm25", 0.0)) for i in range(start_idx, end_idx + 1)) / duration_hours
+    window_pms = [float(hourly_forecast[i].get("pm25", 0.0)) for i in range(start_idx, end_idx + 1)]
+    avg_pm = sum(window_pms) / duration_hours
+    max_pm = max(window_pms)
 
     start_time = str(hourly_forecast[start_idx].get("time", "14:00"))
-    end_time = (
-        str(hourly_forecast[end_idx + 1]["time"])
-        if end_idx + 1 < len(hourly_forecast)
-        else _add_one_hour(str(hourly_forecast[end_idx].get("time", "15:00")))
-    )
+    end_time = _add_one_hour(str(hourly_forecast[end_idx].get("time", "15:00")))
 
     return {
         "start_time": start_time,
@@ -149,6 +147,7 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
         "duration_hours": duration_hours,
         "label": f"{start_time} – {end_time}",
         "avg_pm25": round(avg_pm, 1),
+        "max_pm25": round(max_pm, 1),
     }
 
 
@@ -232,8 +231,12 @@ def apply_smog_overrides(
 
     for task in adapted:
         if task.get("task_id") == "home_ventilation":
-            window_pm25 = float(safest_window.get("avg_pm25", 0.0)) if safest_window else None
-            if is_severe or (window_pm25 is not None and window_pm25 > 120.0):
+            window_max_pm25 = (
+                float(safest_window.get("max_pm25", safest_window.get("avg_pm25", 0.0)))
+                if safest_window
+                else None
+            )
+            if is_severe or (window_max_pm25 is not None and window_max_pm25 > 120.0):
                 task["is_smog_adapted"] = True
                 task["task_title"] = "Keep Windows Sealed (High Outdoor PM2.5)"
                 task["default_alternative"] = (
@@ -308,10 +311,12 @@ async def get_or_create_daily_routine(
     adapted_tasks = apply_smog_overrides(tasks_to_clone, naqi=naqi, safest_window=safest)
 
     existing_res = await db.execute(
-        select(DailyRoutine).where(
+        select(DailyRoutine)
+        .where(
             DailyRoutine.household_id == household.id,
             DailyRoutine.date == routine_date,
         )
+        .with_for_update()
     )
     existing = existing_res.scalar_one_or_none()
     if existing:

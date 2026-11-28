@@ -17,3 +17,13 @@ async def test_register_rejects_invalid_email(client):
         json={"email": "not-an-email", "password": "strongpassword123"},
     )
     assert res.status_code == 422
+
+
+def test_cors_origins_parses_comma_separated_and_json():
+    from backend.app.core.config import Settings
+
+    assert Settings.assemble_cors_origins("https://a.vercel.app, http://localhost:5173") == [
+        "https://a.vercel.app",
+        "http://localhost:5173",
+    ]
+    assert Settings.assemble_cors_origins('["https://a.vercel.app"]') == ["https://a.vercel.app"]

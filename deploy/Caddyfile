@@ -1,0 +1,14 @@
+{$VAYU_DOMAIN:localhost} {
+    encode gzip
+
+    # Stream SSE tokens immediately without proxy buffering
+    handle /api/v1/chat/stream {
+        reverse_proxy backend:8000 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        reverse_proxy backend:8000
+    }
+}

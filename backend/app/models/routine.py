@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from backend.app.core.security import EncryptedJSON
 from backend.app.db.database import Base
 from backend.app.models.user import generate_uuid
 
@@ -36,7 +37,7 @@ class DailyRoutine(Base):
     id = Column(PG_UUID(as_uuid=False), primary_key=True, default=generate_uuid)
     household_id = Column(PG_UUID(as_uuid=False), ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     date = Column(Date, nullable=False, default=date.today)
-    tasks = Column(JSON, nullable=False, default=list)
+    tasks = Column(EncryptedJSON, nullable=False, default=list)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(
         DateTime(timezone=True),

@@ -58,7 +58,11 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
   const [landmarkNote, setLandmarkNote] = useState('');
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
 
-  const { data: impact, isLoading: impactLoading } = useQuery<CommunityImpact>({
+  const {
+    data: impact,
+    isLoading: impactLoading,
+    isError: impactError,
+  } = useQuery<CommunityImpact>({
     queryKey: ['community-impact', pinCode],
     queryFn: async () => {
       const res = await api.get(`/community/impact?pin_code=${pinCode}`);
@@ -66,7 +70,11 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
     },
   });
 
-  const { data: reports = [], isLoading: reportsLoading } = useQuery<CommunityReport[]>({
+  const {
+    data: reports = [],
+    isLoading: reportsLoading,
+    isError: reportsError,
+  } = useQuery<CommunityReport[]>({
     queryKey: ['community-reports', pinCode],
     queryFn: async () => {
       const res = await api.get(`/community/reports?pin_code=${pinCode}`);
@@ -76,21 +84,28 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
 
   const reportMutation = useMutation({
     mutationFn: async () => {
+      const submittedNote = landmarkNote.trim();
+      const submittedPin = pinCode;
       const res = await api.post('/community/reports', {
         hazard_type: selectedHazard,
-        landmark_note: landmarkNote.trim() || null,
-        pin_code: pinCode,
+        landmark_note: submittedNote || null,
+        pin_code: submittedPin,
       });
-      return res.data;
+      return { data: res.data, submittedNote, submittedPin };
     },
-    onSuccess: () => {
-      setLandmarkNote('');
+    onSuccess: ({ submittedNote, submittedPin }) => {
+      setLandmarkNote((current) => (current.trim() === submittedNote ? '' : current));
       setSubmitMessage('Hazard report posted to your PIN code (visible for 6 hours).');
-      queryClient.invalidateQueries({ queryKey: ['community-reports', pinCode] });
-      queryClient.invalidateQueries({ queryKey: ['community-impact', pinCode] });
+      queryClient.invalidateQueries({ queryKey: ['community-reports', submittedPin] });
+      queryClient.invalidateQueries({ queryKey: ['community-impact', submittedPin] });
     },
-    onError: () => {
-      setSubmitMessage('Complete household onboarding before submitting a report.');
+    onError: (err: unknown) => {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 400 || status === 404) {
+        setSubmitMessage('Complete household onboarding before submitting a report.');
+      } else {
+        setSubmitMessage('Could not post hazard report right now. Your draft is preserved—please try again.');
+      }
     },
   });
 
@@ -120,7 +135,7 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
               <Leaf className="h-3.5 w-3.5 text-emerald-500" /> CO₂ Avoided
             </div>
             <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-              {impactLoading ? '—' : `${(impact?.co2_saved_kg ?? 0).toFixed(1)} kg`}
+              {impactLoading || impactError || !impact ? '—' : `${impact.co2_saved_kg.toFixed(1)} kg`}
             </div>
           </div>
 
@@ -129,7 +144,7 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
               <IndianRupee className="h-3.5 w-3.5 text-teal-500" /> Collective Savings
             </div>
             <div className="text-2xl font-bold font-mono text-teal-600 dark:text-teal-300 mt-1">
-              {impactLoading ? '—' : `₹${Math.round(impact?.inr_saved ?? 0)}`}
+              {impactLoading || impactError || !impact ? '—' : `₹${Math.round(impact.inr_saved)}`}
             </div>
           </div>
 
@@ -138,7 +153,7 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
               <CheckSquare className="h-3.5 w-3.5 text-slate-500" /> Clean Actions
             </div>
             <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-1">
-              {impactLoading ? '—' : impact?.total_actions ?? 0}
+              {impactLoading || impactError || !impact ? '—' : impact.total_actions}
             </div>
           </div>
 
@@ -147,10 +162,15 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
               <Clock className="h-3.5 w-3.5 text-amber-500" /> Active 6h Alerts
             </div>
             <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-300 mt-1">
-              {impactLoading ? '—' : impact?.active_reports_6h ?? reports.length}
+              {impactLoading || impactError || !impact ? '—' : impact.active_reports_6h}
             </div>
           </div>
         </div>
+        {impactError && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            Neighborhood impact metrics are temporarily unavailable.
+          </p>
+        )}
       </section>
 
       {/* Quick Report + Live 6h Feed */}
@@ -243,6 +263,10 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
               {[1, 2].map((n) => (
                 <div key={n} className="h-16 rounded-xl bg-slate-100 dark:bg-white/[0.04] animate-pulse" />
               ))}
+            </div>
+          ) : reportsError ? (
+            <div className="p-6 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-400/30 text-center text-xs text-amber-800 dark:text-amber-300">
+              Unable to load live hazard reports for PIN {pinCode}. Please try again shortly.
             </div>
           ) : reports.length === 0 ? (
             <div className="p-6 rounded-xl bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-slate-400">

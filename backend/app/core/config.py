@@ -1,8 +1,8 @@
 import os
 from pathlib import Path
-from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Annotated, List, Union
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -18,15 +18,27 @@ class Settings(BaseSettings):
     
     # Authentication & Security
     JWT_SECRET_KEY: str = "vayu_super_secret_jwt_key_for_development_purposes_only_32_chars"
+    DATA_ENCRYPTION_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 10080  # 7 days
     
     # CORS
-    CORS_ORIGINS: List[str] = [
+    CORS_ORIGINS: Annotated[List[str], NoDecode] = [
         "http://localhost:5173",
         "http://localhost:3000",
         "http://127.0.0.1:5173",
     ]
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
+        if isinstance(v, str):
+            stripped = v.strip()
+            if stripped.startswith("["):
+                import json
+                return [str(i).strip() for i in json.loads(stripped)]
+            return [i.strip() for i in stripped.split(",") if i.strip()]
+        return v
     
     # External APIs & Dual-LLM Configuration
     GEMINI_API_KEY: str = ""

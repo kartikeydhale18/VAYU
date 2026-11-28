@@ -13,6 +13,8 @@ logger = logging.getLogger("vayu")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.JWT_SECRET_KEY.startswith("vayu_super_secret") or settings.JWT_SECRET_KEY.startswith("dev_secret"):
+        logger.warning("Using default development JWT_SECRET_KEY. Set a strong random key in production .env.")
     # Startup: Ensure database schema tables exist when DB is reachable
     try:
         async with engine.begin() as conn:

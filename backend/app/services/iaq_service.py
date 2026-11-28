@@ -134,7 +134,7 @@ def calculate_iaq_risk(
     Calculate deterministic 0-100 Indoor Air Quality Risk Score (clamped).
     Higher score = higher indoor health risk.
     """
-    tags = micro_env_tags or []
+    tags = list(dict.fromkeys(micro_env_tags or []))
     safe_pm25 = max(0.0, outdoor_pm25)
 
     # 1. Outdoor infiltration baseline (0 - 50 pts)

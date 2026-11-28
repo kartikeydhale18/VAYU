@@ -130,7 +130,7 @@ export function findSafestTwoHourWindow(hourlyForecast: HourlyPoint[] | undefine
   const durationHours = endIdx - startIdx + 1;
 
   const rawStart = hourlyForecast[startIdx].time;
-  const rawEnd = hourlyForecast[endIdx + 1]?.time ?? addOneHour(hourlyForecast[endIdx].time);
+  const rawEnd = addOneHour(hourlyForecast[endIdx].time);
   const startTime = formatTime12h(rawStart);
   const endTime = formatTime12h(rawEnd);
 

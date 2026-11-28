@@ -264,3 +264,53 @@ async def test_max_tool_rounds_triggers_tool_disabled_final_synthesis():
     assert groq_tools_seen == [True, True, True, False]
     assert g_text == "Synthesized Groq forecast summary."
     assert len(g_outputs) == 3
+
+
+@pytest.mark.asyncio
+async def test_groq_malformed_tool_arguments_recovers_gracefully():
+    from backend.app.agents.llm_router import _run_groq_fallback_generator
+
+    hh = _dummy_household()
+    ctx = {"city": "Pune", "pin_code": "411001", "live_naqi": 120, "severe_smog_flag": False, "vulnerabilities": [], "from_screen": "overview"}
+
+    bad_args_resp = {
+        "choices": [{"message": {"role": "assistant", "tool_calls": [{"id": "tc1", "function": {"name": "get_aqi_forecast", "arguments": "{bad-json"}}]}}]
+    }
+    recovered_resp = {
+        "choices": [{"message": {"role": "assistant", "content": "Recovered after tool error."}}]
+    }
+
+    with patch("backend.app.agents.llm_router._call_groq_chat", side_effect=[bad_args_resp, recovered_resp]):
+        text, outputs, _ = await _run_groq_fallback_generator("Forecast?", ctx, hh, db=None)
+
+    assert text == "Recovered after tool error."
+    assert len(outputs) == 1
+    assert "error" in outputs[0]["output"]
+
+
+@pytest.mark.asyncio
+async def test_critic_rejection_with_none_issue_still_triggers_correction():
+    hh = _dummy_household()
+    ctx = {"city": "Delhi", "pin_code": "110001", "live_naqi": 350, "severe_smog_flag": False, "vulnerabilities": ["asthma"], "from_screen": "routines"}
+
+    gemini_mock = AsyncMock(
+        side_effect=[
+            ("Go jog outside.", [], False),
+            ("Stay indoors and use an N95 if stepping out.", [], False),
+        ]
+    )
+    critic_mock = AsyncMock(
+        side_effect=[
+            CriticVerdict(approved=False, issue=None),
+            CriticVerdict(approved=True, issue=None),
+        ]
+    )
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
+         patch("backend.app.agents.llm_router.run_critic", critic_mock):
+        events = [e async for e in stream_dual_llm_response("Walk?", ctx, hh, db=None)]
+
+    assert gemini_mock.await_count == 2
+    assert critic_mock.await_count == 2
+    assert "Go jog outside" not in _collect_token_text(events)
+    assert "Stay indoors" in _collect_token_text(events)

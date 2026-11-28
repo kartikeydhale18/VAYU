@@ -88,6 +88,7 @@ export const AlternativesBrowser: React.FC = () => {
             <button
               key={tier.id || 'all'}
               type="button"
+              aria-pressed={budgetTier === tier.id}
               onClick={() => setBudgetTier(tier.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
                 budgetTier === tier.id

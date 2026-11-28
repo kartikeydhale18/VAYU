@@ -31,14 +31,25 @@ async def test_community_endpoints_auth_and_validation(client):
     bad_pin = await client.get("/api/v1/community/reports?pin_code=abc")
     assert bad_pin.status_code == 422
 
-    # Valid PIN returns graceful list/summary even when DB stub is used
-    reports_res = await client.get("/api/v1/community/reports?pin_code=411001")
-    assert reports_res.status_code == 200
-    assert isinstance(reports_res.json(), list)
+    # Valid PIN returns empty list/zero summary when DB read succeeds with no rows
+    from unittest.mock import AsyncMock, patch
 
-    impact_res = await client.get("/api/v1/community/impact?pin_code=411001")
-    assert impact_res.status_code == 200
-    assert impact_res.json()["pin_code"] == "411001"
+    empty_impact = {
+        "pin_code": "411001",
+        "co2_saved_kg": 0.0,
+        "inr_saved": 0.0,
+        "total_actions": 0,
+        "active_reports_6h": 0,
+    }
+    with patch("backend.app.routers.community.get_recent_reports", AsyncMock(return_value=[])), \
+         patch("backend.app.routers.community.get_pin_collective_impact", AsyncMock(return_value=empty_impact)):
+        reports_res = await client.get("/api/v1/community/reports?pin_code=411001")
+        assert reports_res.status_code == 200
+        assert reports_res.json() == []
+
+        impact_res = await client.get("/api/v1/community/impact?pin_code=411001")
+        assert impact_res.status_code == 200
+        assert impact_res.json()["pin_code"] == "411001"
 
 
 @pytest.mark.asyncio
@@ -54,3 +65,16 @@ async def test_community_schema_validation_rejects_bad_hazard_type():
 
     valid = CommunityReportCreate(hazard_type="construction_dust", landmark_note="Near Metro Pillar 12")
     assert valid.hazard_type == "construction_dust"
+
+
+@pytest.mark.asyncio
+async def test_community_read_failure_returns_503(client):
+    from unittest.mock import AsyncMock, patch
+
+    with patch("backend.app.routers.community.get_recent_reports", AsyncMock(side_effect=RuntimeError("DB down"))):
+        res = await client.get("/api/v1/community/reports?pin_code=411001")
+        assert res.status_code == 503
+
+    with patch("backend.app.routers.community.get_pin_collective_impact", AsyncMock(side_effect=RuntimeError("DB down"))):
+        res = await client.get("/api/v1/community/impact?pin_code=411001")
+        assert res.status_code == 503
