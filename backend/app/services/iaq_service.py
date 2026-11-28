@@ -3,6 +3,7 @@ Deterministic Indoor Air Quality (IAQ) Risk Estimator (0-100) and Indian Home Ha
 Pure deterministic calculations — zero LLM calls.
 """
 
+import math
 from typing import Any, Dict, List
 
 
@@ -156,7 +157,12 @@ def calculate_iaq_risk(
     purifier_reduction = 0.0
     ach = 0.0
     if has_air_purifier and purifier_cadr > 0 and room_volume_m3 > 0:
-        ach = round(purifier_cadr / room_volume_m3, 2)
+        if not (math.isfinite(purifier_cadr) and math.isfinite(room_volume_m3)):
+            raise ValueError("Purifier CADR and room volume must be finite numbers.")
+        raw_ach = purifier_cadr / room_volume_m3
+        if not math.isfinite(raw_ach):
+            raise ValueError("Calculated ACH overflows finite JSON range.")
+        ach = round(raw_ach, 2)
         purifier_reduction = min(35.0, ach * 6.5)
 
     raw_score = infiltration + env_delta + cooking_risk + cooling_delta - purifier_reduction

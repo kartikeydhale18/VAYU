@@ -58,6 +58,15 @@ def test_iaq_risk_clamped_0_to_100():
     dup_tags = calculate_iaq_risk(outdoor_pm25=250.0, micro_env_tags=["green_belt"] * 10)
     assert single_tag["iaq_risk_score"] == dup_tags["iaq_risk_score"]
 
+    # Overflow ACH in calculate_iaq_risk must raise ValueError rather than returning inf
+    with pytest.raises(ValueError):
+        calculate_iaq_risk(
+            outdoor_pm25=100.0,
+            has_air_purifier=True,
+            purifier_cadr=1e308,
+            room_volume_m3=1e-308,
+        )
+
 
 def test_all_five_impact_formulas():
     # 1. Inhaled PM2.5 Dose (ug)
