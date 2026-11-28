@@ -13,7 +13,9 @@ function getInitialTheme(): Theme {
   try {
     const saved = localStorage.getItem('vayu_theme') as Theme | null;
     if (saved === 'light' || saved === 'dark') return saved;
-  } catch {}
+  } catch {
+    // Ignore storage access errors in restricted browser contexts
+  }
   return 'dark';
 }
 
@@ -28,7 +30,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       root.classList.remove('dark');
     }
-    try { localStorage.setItem('vayu_theme', theme); } catch {}
+    try {
+      localStorage.setItem('vayu_theme', theme);
+    } catch {
+      // Ignore storage access errors in restricted browser contexts
+    }
   }, [theme]);
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));

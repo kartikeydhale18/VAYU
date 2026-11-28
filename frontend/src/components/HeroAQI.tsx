@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldAlert, CheckCircle, AlertTriangle, Clock, Wind, Wifi, WifiOff } from 'lucide-react';
+import { ArrowRight, ShieldAlert, CheckCircle, AlertTriangle, Clock, Wind, WifiOff } from 'lucide-react';
 import { DashboardTab } from './Navbar';
 import { findSafestTwoHourWindow, formatTime12h, HourlyPoint } from '../utils/aqi';
 
@@ -14,7 +14,6 @@ interface HeroAQIProps {
   pm10: number;
   healthImpact: string;
   hourlyForecast: HourlyPoint[];
-  fromCache?: boolean;
   isStale?: boolean;
   isAuthenticated: boolean;
   onSelectTab: (tab: DashboardTab) => void;
@@ -38,7 +37,6 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
   pm10,
   healthImpact,
   hourlyForecast,
-  fromCache,
   isStale,
   isAuthenticated,
   onSelectTab,
@@ -100,17 +98,12 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
         {/* Status pill row */}
         <div className="flex flex-wrap items-center gap-2 mb-6">
           <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-semibold uppercase tracking-wide ${scheme.badge}`}>
-            <StatusIcon className="h-3 w-3" />
+            <StatusIcon aria-hidden="true" className="h-3 w-3" />
             CPCB {naqi} · {category}
           </span>
-          {fromCache && !isStale && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-teal-200 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10px] font-mono">
-              <Wifi className="h-2.5 w-2.5" /> CACHED
-            </span>
-          )}
           {isStale && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] font-mono">
-              <WifiOff className="h-2.5 w-2.5" /> OFFLINE
+              <WifiOff aria-hidden="true" className="h-2.5 w-2.5" /> STALE FALLBACK
             </span>
           )}
         </div>
@@ -168,15 +161,14 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
               )}
             </div>
 
-            {/* Terminal telemetry bar */}
-            <div className="inline-flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-lg bg-slate-950 dark:bg-black/60 border border-slate-800 dark:border-white/[0.08] font-mono text-xs text-slate-300">
-              <span className="text-teal-400">$</span>
-              <span>vayu --pin {pinCode} --pm25 {Math.round(pm25)} --pm10 {Math.round(pm10)}</span>
+            {/* Telemetry summary bar */}
+            <div className="inline-flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-lg bg-slate-100 dark:bg-black/50 border border-slate-200 dark:border-white/[0.08] font-mono text-xs text-slate-700 dark:text-slate-300">
+              <span>PIN {pinCode} · PM2.5 {Math.round(pm25)} µg/m³ · PM10 {Math.round(pm10)} µg/m³</span>
               <span
-                className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
                   isStale
-                    ? 'bg-amber-500/20 border-amber-500/30 text-amber-300'
-                    : 'bg-teal-500/20 border-teal-500/30 text-teal-300'
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    : 'bg-teal-500/15 border-teal-500/30 text-teal-700 dark:text-teal-300'
                 }`}
               >
                 {isStale ? 'STALE' : 'LIVE'}

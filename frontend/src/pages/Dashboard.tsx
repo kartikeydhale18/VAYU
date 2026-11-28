@@ -93,6 +93,12 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-slate-900 dark:bg-obsidian-950 dark:text-slate-100 flex flex-col transition-colors duration-200">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-teal-600 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <Navbar
         displayCity={displayCity}
         displayPin={displayPin}
@@ -107,14 +113,14 @@ export const Dashboard: React.FC = () => {
         onLogout={logout}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8 pb-24">
+      <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8 pb-24 focus:outline-none">
         {(aqiData?.severe_smog || demoSmog) && (
           <SevereSmogBanner isDemo={aqiData?.is_demo || demoSmog} />
         )}
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
-          <div className="space-y-8">
+          <div id="tabpanel-overview" role="tabpanel" aria-labelledby="tab-overview" tabIndex={0} className="space-y-8 focus:outline-none">
             {aqiLoading ? (
               <div className="h-96 rounded-3xl bg-slate-200 dark:bg-[#12151E] border border-slate-200 dark:border-white/10 animate-pulse" />
             ) : aqiData ? (
@@ -128,21 +134,20 @@ export const Dashboard: React.FC = () => {
                 pm10={Number(aqiData.raw_pollutants?.pm10 ?? 80)}
                 healthImpact={aqiData.health_impact}
                 hourlyForecast={aqiData.hourly_forecast || []}
-                fromCache={aqiData.from_cache}
                 isStale={aqiData.is_stale}
                 isAuthenticated={isAuthenticated}
                 onSelectTab={handleChangeTab}
                 onPromptAuth={(reason) => setAuthModalReason(reason)}
               />
             ) : (
-              // Backend offline — show skeleton hero with offline indicator, not a giant red error block
+              // Service unreachable — show skeleton hero with friendly status indicator
               <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-obsidian-900 shadow-sm p-6 sm:p-8 xl:p-12 space-y-6">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
-                    ⚠ Backend Offline
+                    Live AQI Temporarily Unavailable
                   </span>
-                  <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">
-                    Start uvicorn to load live CPCB NAQI data
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Retrying connection to VAYU air-quality service…
                   </span>
                 </div>
                 <div className="space-y-3">
@@ -232,7 +237,7 @@ export const Dashboard: React.FC = () => {
 
         {/* TAB 2: BODY & INVERSION AWARENESS */}
         {activeTab === 'health' && (
-          <div className="space-y-6">
+          <div id="tabpanel-health" role="tabpanel" aria-labelledby="tab-health" tabIndex={0} className="space-y-6 focus:outline-none">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-950 dark:text-white">
                 Body Impact &amp; Winter Inversion
@@ -271,7 +276,7 @@ export const Dashboard: React.FC = () => {
 
         {/* TAB 3: ROUTINES & IAQ */}
         {activeTab === 'routines' && (
-          <div className="space-y-8">
+          <div id="tabpanel-routines" role="tabpanel" aria-labelledby="tab-routines" tabIndex={0} className="space-y-8 focus:outline-none">
             <IAQRiskCard
               outdoorPm25={aqiData?.raw_pollutants?.pm2_5 != null ? Number(aqiData.raw_pollutants.pm2_5) : null}
               aqiLoading={aqiLoading}
@@ -291,12 +296,14 @@ export const Dashboard: React.FC = () => {
 
         {/* TAB 4: COMMUNITY */}
         {activeTab === 'community' && (
-          <CommunitySection
-            pinCode={displayPin}
-            city={displayCity}
-            isAuthenticated={isAuthenticated}
-            onPromptAuth={(reason) => setAuthModalReason(reason)}
-          />
+          <div id="tabpanel-community" role="tabpanel" aria-labelledby="tab-community" tabIndex={0} className="focus:outline-none">
+            <CommunitySection
+              pinCode={displayPin}
+              city={displayCity}
+              isAuthenticated={isAuthenticated}
+              onPromptAuth={(reason) => setAuthModalReason(reason)}
+            />
+          </div>
         )}
       </main>
 

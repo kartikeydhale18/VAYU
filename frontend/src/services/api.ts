@@ -3,6 +3,14 @@ import axios from 'axios';
 const rawBase = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.trim();
 export const API_BASE_URL = rawBase ? rawBase.replace(/\/+$/, '') : '/api/v1';
 
+export function getApiErrorMessage(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail;
+  }
+  return fallback;
+}
+
 const api = axios.create({
   baseURL: API_BASE_URL,
   headers: {

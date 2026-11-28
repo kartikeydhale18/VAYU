@@ -99,7 +99,7 @@ export const RoutinesSection: React.FC<RoutinesSectionProps> = ({
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <span className="text-[11px] font-mono uppercase tracking-wider text-teal-600 dark:text-teal-400">
-              Phase 2 • Deterministic Routine Engine
+              Personalized Routine Engine
             </span>
             <h2 className="text-xl font-bold text-slate-950 dark:text-white flex items-center gap-2">
               <CheckSquare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
@@ -215,7 +215,7 @@ export const RoutinesSection: React.FC<RoutinesSectionProps> = ({
           </div>
         ) : routineError ? (
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-400/30 dark:text-amber-300 text-xs">
-            Complete household onboarding or ensure backend + Postgres are running to load today&apos;s routine.
+            Complete household onboarding or ensure you are connected to the VAYU service to load today&apos;s routine.
           </div>
         ) : (
           <ul className="space-y-3">

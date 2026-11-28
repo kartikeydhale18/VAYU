@@ -70,7 +70,11 @@ export const Onboarding: React.FC = () => {
     setFamilyMembers((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const updateMember = (index: number, field: keyof FamilyMemberForm, value: any) => {
+  const updateMember = <K extends keyof FamilyMemberForm>(
+    index: number,
+    field: K,
+    value: FamilyMemberForm[K]
+  ) => {
     setFamilyMembers((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
@@ -113,8 +117,9 @@ export const Onboarding: React.FC = () => {
     try {
       await api.post('/household', payload);
       navigate('/dashboard');
-    } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to save household profile.');
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      setError(typeof detail === 'string' && detail.trim() ? detail : 'Failed to save household profile.');
     } finally {
       setSubmitting(false);
     }

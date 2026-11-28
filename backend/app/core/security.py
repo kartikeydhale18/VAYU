@@ -1,12 +1,14 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 import base64
+import binascii
 import hashlib
 import hmac
 import json
 import logging
 import os
 import bcrypt
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jose import jwt, JWTError
 from fastapi import HTTPException, status
@@ -118,7 +120,7 @@ def _get_aes256_key() -> bytes:
             decoded = base64.urlsafe_b64decode(raw_secret.encode("ascii"))
             if len(decoded) == 32:
                 return decoded
-        except Exception:
+        except (ValueError, TypeError, binascii.Error):
             pass
         return hashlib.sha256(raw_secret.encode("utf-8")).digest()
     return _DEV_STATIC_DATA_KEY
@@ -144,7 +146,7 @@ def decrypt_text(value: Optional[str]) -> Optional[str]:
         nonce, ct = raw[:12], raw[12:]
         aesgcm = AESGCM(_get_aes256_key())
         return aesgcm.decrypt(nonce, ct, None).decode("utf-8")
-    except Exception as exc:
+    except (InvalidTag, ValueError, TypeError, binascii.Error) as exc:
         logger.warning("Failed to decrypt field (%r); returning raw value.", exc)
         return value
 

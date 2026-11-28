@@ -1,9 +1,12 @@
 from collections import OrderedDict
 from datetime import datetime, timezone, timedelta
+import logging
 from typing import Dict, Any, Tuple, Optional, List
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+
+logger = logging.getLogger("vayu.env")
 
 from backend.app.core.config import settings
 from backend.app.core.constants import (
@@ -230,8 +233,9 @@ async def get_live_aqi(
                 }
                 _set_memory_cache(cache_key, db_updated_utc, payload)
                 return payload
-        except Exception:
-            # Skip DB upsert later if DB is unreachable on this request
+        except Exception as exc:
+            # Skip DB upsert later if DB/driver fails or cached row is malformed
+            logger.warning("AQI DB cache read failed (%r); falling back to upstream.", exc)
             db_reachable = False
 
     # 3. Call Open-Meteo Air Quality API (timezone=auto returns local city time)
@@ -319,7 +323,8 @@ async def get_live_aqi(
                     )
                     db.add(new_cache)
                 await db.commit()
-            except Exception:
+            except Exception as exc:
+                logger.warning("AQI DB cache write failed (%r); rolling back and returning live payload.", exc)
                 await db.rollback()
 
         return result_payload

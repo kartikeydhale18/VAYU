@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { getApiErrorMessage } from '../services/api';
 import { Wind, Lock, Mail, AlertCircle, ArrowRight, ArrowLeft, Sun, Moon } from 'lucide-react';
 
 export const Login: React.FC = () => {
@@ -21,8 +22,8 @@ export const Login: React.FC = () => {
     try {
       await login(email, password);
       navigate('/dashboard');
-    } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to login. Please check your credentials.');
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Failed to login. Please check your credentials.'));
     } finally {
       setLoading(false);
     }

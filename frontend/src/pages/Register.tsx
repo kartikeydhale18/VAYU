@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { getApiErrorMessage } from '../services/api';
 import { Wind, Lock, Mail, AlertCircle, ArrowRight, ArrowLeft, Sun, Moon } from 'lucide-react';
 
 export const Register: React.FC = () => {
@@ -31,8 +32,8 @@ export const Register: React.FC = () => {
     try {
       await register(email, password);
       navigate('/onboarding');
-    } catch (err: any) {
-      setError(err.response?.data?.detail || 'Registration failed. Email might already exist.');
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Registration failed. Email might already exist.'));
     } finally {
       setLoading(false);
     }

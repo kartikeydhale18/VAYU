@@ -167,3 +167,57 @@ async def test_health_and_aqi_endpoints(client):
 
     bad_res = await client.get("/api/v1/env/aqi?lat=999")
     assert bad_res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_open_meteo_504_falls_back_gracefully():
+    env_service._memory_aqi_cache.clear()
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(504, json={"error": "gateway timeout"}, request=request)
+    )
+    async with httpx.AsyncClient(transport=transport) as mock_client:
+        with patch("backend.app.services.env_service.get_http_client", return_value=mock_client):
+            result = await get_live_aqi(lat=19.0760, lon=72.8777, demo_smog=False, db=None)
+
+    assert result["is_stale"] is True
+    assert result["cpcb_naqi"] >= 0
+
+
+def test_cpcb_naqi_dominant_pollutant_pm10_and_zero_clamping():
+    from backend.app.services.env_service import calculate_cpcb_naqi
+
+    # High PM10 (350 -> NAQI 300) should dominate over low PM2.5 (30 -> NAQI 50)
+    res_pm10 = calculate_cpcb_naqi(pm25=30.0, pm10=350.0)
+    assert res_pm10["dominant_pollutant"] == "PM10"
+    assert res_pm10["cpcb_naqi"] == 300
+
+    # Zero / negative inputs clamp cleanly at 0 (Good)
+    res_zero = calculate_cpcb_naqi(pm25=0.0, pm10=-5.0)
+    assert res_zero["cpcb_naqi"] == 0
+    assert res_zero["category"] == "Good"
+    assert res_zero["severe_smog"] is False
+
+
+@pytest.mark.asyncio
+async def test_db_driver_oserror_falls_through_to_live_http():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    env_service._memory_aqi_cache.clear()
+    failing_db = SimpleNamespace(
+        execute=AsyncMock(side_effect=OSError("Connection refused")),
+        rollback=AsyncMock(),
+    )
+    sample_payload = {
+        "current": {"pm2_5": 45.0, "pm10": 80.0, "nitrogen_dioxide": 20.0},
+        "hourly": {"time": ["2026-11-01T14:00"], "pm2_5": [45.0], "pm10": [80.0]},
+    }
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json=sample_payload, request=request)
+    )
+    async with httpx.AsyncClient(transport=transport) as mock_client:
+        with patch("backend.app.services.env_service.get_http_client", return_value=mock_client):
+            result = await get_live_aqi(lat=18.5204, lon=73.8567, demo_smog=False, db=failing_db)
+
+    assert result["is_stale"] is False
+    assert result["cpcb_naqi"] == 80

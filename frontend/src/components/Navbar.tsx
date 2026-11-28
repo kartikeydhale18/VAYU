@@ -63,6 +63,31 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+    prefix: 'tab' | 'mobile-tab'
+  ) => {
+    const isVertical = prefix === 'mobile-tab';
+    let nextIdx: number | null = null;
+    if ((!isVertical && e.key === 'ArrowRight') || (isVertical && e.key === 'ArrowDown')) {
+      nextIdx = (idx + 1) % TABS.length;
+    } else if ((!isVertical && e.key === 'ArrowLeft') || (isVertical && e.key === 'ArrowUp')) {
+      nextIdx = (idx - 1 + TABS.length) % TABS.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = TABS.length - 1;
+    }
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = TABS[nextIdx];
+    onChangeTab(nextTab.id);
+    requestAnimationFrame(() => {
+      document.getElementById(`${prefix}-${nextTab.id}`)?.focus();
+    });
+  };
+
   return (
     <header className="sticky top-0 z-40 transition-colors">
       {/* ── Top bar ─────────────────────────────────────────────────────── */}
@@ -181,23 +206,32 @@ export const Navbar: React.FC<NavbarProps> = ({
         aria-label="Dashboard sections"
         className="hidden sm:block bg-white/90 dark:bg-obsidian-950/90 backdrop-blur-xl border-b border-slate-200 dark:border-white/[0.07]"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto no-scrollbar">
-          {TABS.map((tab) => {
+        <div
+          role="tablist"
+          aria-label="Dashboard sections"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto no-scrollbar"
+        >
+          {TABS.map((tab, idx) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                id={`tab-${tab.id}`}
                 type="button"
-                aria-current={isActive ? 'true' : undefined}
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`tabpanel-${tab.id}`}
+                tabIndex={isActive ? 0 : -1}
                 onClick={() => onChangeTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx, 'tab')}
                 className={`relative flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 shrink-0 transition-colors whitespace-nowrap ${
                   isActive
                     ? 'border-teal-500 dark:border-teal-400 text-teal-700 dark:text-teal-300'
                     : 'border-transparent text-slate-500 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-300 hover:border-slate-300 dark:hover:border-white/20'
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-600'}`} />
+                <Icon aria-hidden="true" className={`h-3.5 w-3.5 ${isActive ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-slate-600'}`} />
                 {tab.label}
               </button>
             );
@@ -209,19 +243,24 @@ export const Navbar: React.FC<NavbarProps> = ({
       {mobileMenuOpen && (
         <div className="sm:hidden bg-white dark:bg-obsidian-900 border-b border-slate-200 dark:border-white/10 px-4 py-4 space-y-3">
           {/* 4 Navigation Sections inside Mobile Sidebar */}
-          <div className="space-y-1 pb-3 border-b border-slate-200 dark:border-white/10">
-            {TABS.map((tab) => {
+          <div role="tablist" aria-orientation="vertical" aria-label="Mobile dashboard sections" className="space-y-1 pb-3 border-b border-slate-200 dark:border-white/10">
+            {TABS.map((tab, idx) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  id={`mobile-tab-${tab.id}`}
                   type="button"
-                  aria-current={isActive ? 'true' : undefined}
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`tabpanel-${tab.id}`}
+                  tabIndex={isActive ? 0 : -1}
                   onClick={() => {
                     onChangeTab(tab.id);
                     setMobileMenuOpen(false);
                   }}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx, 'mobile-tab')}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
                     isActive
                       ? 'bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'

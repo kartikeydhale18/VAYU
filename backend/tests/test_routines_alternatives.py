@@ -157,3 +157,18 @@ async def test_routine_and_alternatives_endpoints(client):
 
     unauth_routine = await client.get("/api/v1/routines/today")
     assert unauth_routine.status_code == 401
+
+
+def test_build_default_base_tasks_for_vulnerable_household():
+    from types import SimpleNamespace
+
+    hh = SimpleNamespace(
+        city="Delhi",
+        family_members=[
+            SimpleNamespace(sensitivities=["asthma"], primary_commute="petrol_car")
+        ]
+    )
+    tasks = build_default_base_tasks(hh)
+    task_ids = {t["task_id"] for t in tasks}
+    assert {"morning_walk", "daily_commute", "kitchen_tadka", "home_ventilation", "evening_indoor_sweep"} <= task_ids
+    assert all(t["status"] == "pending" for t in tasks)
