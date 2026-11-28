@@ -46,15 +46,27 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
   const scheme = useMemo(() => getAQIScheme(naqi), [naqi]);
   const StatusIcon = scheme.Icon;
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
-  const [pinnedBarIdx, setPinnedBarIdx] = useState<number | null>(null);
+  const [pinnedTime, setPinnedTime] = useState<string | null>(null);
 
   const safestWindow = useMemo(
     () => findSafestTwoHourWindow(hourlyForecast),
     [hourlyForecast]
   );
 
-  const chartPoints = (hourlyForecast || []).slice(0, 24);
+  const chartPoints = useMemo(() => (hourlyForecast || []).slice(0, 24), [hourlyForecast]);
   const maxChartPm25 = Math.max(...chartPoints.map((p) => p.pm25), pm25, 50);
+  const pinnedBarIdx = useMemo(() => {
+    if (!pinnedTime) return null;
+    const idx = chartPoints.findIndex((p) => p.time === pinnedTime);
+    return idx >= 0 ? idx : null;
+  }, [chartPoints, pinnedTime]);
+
+  React.useEffect(() => {
+    if (pinnedTime !== null && pinnedBarIdx === null) {
+      setPinnedTime(null);
+    }
+  }, [pinnedTime, pinnedBarIdx]);
+
   const activeBarIdx = hoveredBarIdx ?? pinnedBarIdx;
   const activePoint = activeBarIdx !== null ? chartPoints[activeBarIdx] : null;
 
@@ -234,7 +246,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
                             onMouseEnter={() => setHoveredBarIdx(idx)}
                             onFocus={() => setHoveredBarIdx(idx)}
                             onBlur={() => setHoveredBarIdx(null)}
-                            onClick={() => setPinnedBarIdx((prev) => (prev === idx ? null : idx))}
+                            onClick={() => setPinnedTime((prev) => (prev === pt.time ? null : pt.time))}
                             aria-label={`${formatTime12h(pt.time)}: ${Math.round(pt.pm25)} µg/m³ PM2.5`}
                             className="flex-1 flex flex-col items-center justify-end h-full focus:outline-none group"
                           >

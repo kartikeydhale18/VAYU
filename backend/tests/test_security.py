@@ -76,3 +76,8 @@ def test_aes256_gcm_field_encryption_and_legacy_passthrough():
     assert isinstance(bound["_enc"], str) and bound["_enc"].startswith("enc::v1::")
     assert col.process_result_value(bound, None) == ["asthma", "pregnant"]
     assert col.process_result_value(["asthma"], None) == ["asthma"]
+
+    # Rotating JWT_SECRET_KEY must not break decrypting existing data
+    from unittest.mock import patch
+    with patch("backend.app.core.security.settings.JWT_SECRET_KEY", "completely-new-rotated-jwt-secret-key"):
+        assert decrypt_text(encrypted) == secret

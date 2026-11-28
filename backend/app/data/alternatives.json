@@ -211,13 +211,13 @@
   },
   {
     "id": "indoor_stop_agarbatti",
-    "name": "Unlit Camphor / Essential Oil Diffuser Swap",
+    "name": "Stop Agarbatti / Use Fragrance-Free Baking Soda Odor Absorber",
     "category": "kitchen_indoor",
     "budget_tier": "budget",
     "cost_inr_min": 0,
     "cost_inr_max": 400,
-    "impact_summary": "Eliminates concentrated indoor smoke from agarbatti/dhoop sticks",
-    "caveat": "Avoid burning incense during high outdoor smog; only open doors to air out smoke when outdoor PM2.5 < 120 µg/m³"
+    "impact_summary": "Eliminates concentrated indoor smoke from agarbatti/dhoop sticks without adding scented aerosols",
+    "caveat": "If using an essential-oil diffuser instead, note that fragrances can trigger respiratory symptoms in people with asthma or fragrance sensitivity—prefer fragrance-free odor absorbers and avoid opening windows when outdoor PM2.5 > 120 µg/m³"
   },
   {
     "id": "cleaning_wet_mop",

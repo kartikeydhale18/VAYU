@@ -38,6 +38,16 @@ export const Chat: React.FC = () => {
   const [announcement, setAnnouncement] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -46,6 +56,10 @@ export const Chat: React.FC = () => {
   const sendMessage = async (textToSend?: string) => {
     const trimmed = (textToSend ?? input).trim();
     if (!trimmed || isStreaming) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text: trimmed };
     const assistantId = `a-${Date.now()}`;
@@ -62,6 +76,7 @@ export const Chat: React.FC = () => {
       const token = localStorage.getItem('vayu_token');
       const response = await fetch(`${API_BASE_URL}/chat/stream`, {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -96,13 +111,14 @@ export const Chat: React.FC = () => {
 
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || controller.signal.aborted || !mountedRef.current) break;
         buffer += decoder.decode(value, { stream: true });
 
         const frames = buffer.split('\n\n');
         buffer = frames.pop() || '';
 
         for (const frame of frames) {
+          if (controller.signal.aborted || !mountedRef.current) break;
           let eventType = 'message';
           let dataRaw = '';
           for (const line of frame.split('\n')) {
@@ -153,10 +169,24 @@ export const Chat: React.FC = () => {
           }
         }
       }
-      if (!announced && !receivedError && streamedText.trim()) {
+      if (controller.signal.aborted || !mountedRef.current) return;
+      if (!receivedError && !streamedText.trim()) {
+        const emptyErr = 'No response received from VAYU AI. Please try again.';
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, text: emptyErr, isError: true } : m))
+        );
+        setAnnouncement(emptyErr);
+      } else if (!announced && !receivedError && streamedText.trim()) {
         setAnnouncement(streamedText.trim());
       }
-    } catch {
+    } catch (err: unknown) {
+      if (
+        (err as { name?: string })?.name === 'AbortError' ||
+        controller.signal.aborted ||
+        !mountedRef.current
+      ) {
+        return;
+      }
       const connErr = 'Connection interrupted. Live CPCB NAQI and manual routines remain operational.';
       setMessages((prev) =>
         prev.map((m) =>
@@ -171,8 +201,11 @@ export const Chat: React.FC = () => {
       );
       setAnnouncement(connErr);
     } finally {
-      setStatusText(null);
-      setIsStreaming(false);
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current) {
+        setStatusText(null);
+        setIsStreaming(false);
+      }
     }
   };
 

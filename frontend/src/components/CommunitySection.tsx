@@ -64,6 +64,7 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
     isError: impactError,
   } = useQuery<CommunityImpact>({
     queryKey: ['community-impact', pinCode],
+    refetchInterval: 60_000,
     queryFn: async () => {
       const res = await api.get(`/community/impact?pin_code=${pinCode}`);
       return res.data;
@@ -76,11 +77,16 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
     isError: reportsError,
   } = useQuery<CommunityReport[]>({
     queryKey: ['community-reports', pinCode],
+    refetchInterval: 60_000,
     queryFn: async () => {
       const res = await api.get(`/community/reports?pin_code=${pinCode}`);
       return res.data;
     },
   });
+
+  const activeReports = reports.filter(
+    (r) => Date.now() - new Date(r.created_at).getTime() < 6 * 60 * 60 * 1000
+  );
 
   const reportMutation = useMutation({
     mutationFn: async () => {
@@ -268,13 +274,13 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
             <div className="p-6 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-400/30 text-center text-xs text-amber-800 dark:text-amber-300">
               Unable to load live hazard reports for PIN {pinCode}. Please try again shortly.
             </div>
-          ) : reports.length === 0 ? (
+          ) : activeReports.length === 0 ? (
             <div className="p-6 rounded-xl bg-slate-50 dark:bg-[#0B0D13] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-slate-400">
               No active hazard reports in PIN {pinCode} over the last 6 hours.
             </div>
           ) : (
             <ul className="space-y-2.5">
-              {reports.map((r) => {
+              {activeReports.map((r) => {
                 const opt = HAZARD_OPTIONS.find((h) => h.id === r.hazard_type);
                 const Icon = opt?.icon || CloudFog;
                 return (

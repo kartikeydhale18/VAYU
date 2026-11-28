@@ -221,6 +221,7 @@ def apply_smog_overrides(
     tasks: List[Dict[str, Any]],
     naqi: int,
     safest_window: Optional[Dict[str, Any]] = None,
+    outdoor_pm25: Optional[float] = None,
 ) -> List[Dict[str, Any]]:
     """
     Deterministically adapt tasks when Severe Smog (NAQI > 400) or poor air hits,
@@ -236,7 +237,8 @@ def apply_smog_overrides(
                 if safest_window
                 else None
             )
-            if is_severe or (window_max_pm25 is not None and window_max_pm25 > 120.0):
+            effective_pm25 = window_max_pm25 if window_max_pm25 is not None else outdoor_pm25
+            if is_severe or (effective_pm25 is not None and effective_pm25 > 120.0):
                 task["is_smog_adapted"] = True
                 task["task_title"] = "Keep Windows Sealed (High Outdoor PM2.5)"
                 task["default_alternative"] = (
@@ -308,7 +310,17 @@ async def get_or_create_daily_routine(
             for row in base_rows
         ]
 
-    adapted_tasks = apply_smog_overrides(tasks_to_clone, naqi=naqi, safest_window=safest)
+    available_pm25 = (
+        max((float(p.get("pm25", 0.0)) for p in hourly_forecast), default=None)
+        if hourly_forecast
+        else None
+    )
+    adapted_tasks = apply_smog_overrides(
+        tasks_to_clone,
+        naqi=naqi,
+        safest_window=safest,
+        outdoor_pm25=available_pm25,
+    )
 
     existing_res = await db.execute(
         select(DailyRoutine)

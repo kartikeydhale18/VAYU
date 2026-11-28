@@ -33,14 +33,25 @@ export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isDemoUrl = searchParams.get('demo_smog') === 'true';
-  const initialTab = (searchParams.get('tab') as DashboardTab) || 'overview';
+  const rawTab = searchParams.get('tab') as DashboardTab | null;
+  const activeTab: DashboardTab =
+    rawTab && ['overview', 'health', 'routines', 'community'].includes(rawTab)
+      ? rawTab
+      : 'overview';
   const [demoSmog, setDemoSmog] = useState<boolean>(isDemoUrl);
   const [selectedCity, setSelectedCity] = useState<CityOption>(PUBLIC_CITIES[0]);
-  const [activeTab, setActiveTab] = useState<DashboardTab>(
-    ['overview', 'health', 'routines', 'community'].includes(initialTab) ? initialTab : 'overview'
-  );
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
   const [dismissedSafetyKey, setDismissedSafetyKey] = useState<string | null>(null);
+
+  const handleChangeTab = (tab: DashboardTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'overview') {
+      next.delete('tab');
+    } else {
+      next.set('tab', tab);
+    }
+    setSearchParams(next);
+  };
 
   const { data: household } = useQuery({
     queryKey: ['household-profile'],
@@ -91,7 +102,7 @@ export const Dashboard: React.FC = () => {
         demoSmog={demoSmog}
         onToggleDemoSmog={toggleDemoSmog}
         activeTab={activeTab}
-        onChangeTab={setActiveTab}
+        onChangeTab={handleChangeTab}
         isAuthenticated={isAuthenticated}
         onLogout={logout}
       />
@@ -120,7 +131,7 @@ export const Dashboard: React.FC = () => {
                 fromCache={aqiData.from_cache}
                 isStale={aqiData.is_stale}
                 isAuthenticated={isAuthenticated}
-                onSelectTab={setActiveTab}
+                onSelectTab={handleChangeTab}
                 onPromptAuth={(reason) => setAuthModalReason(reason)}
               />
             ) : (
@@ -303,9 +314,9 @@ export const Dashboard: React.FC = () => {
           <div className="space-y-2">
             <div className="font-semibold text-slate-800 dark:text-slate-300">Modules</div>
             <ul className="space-y-1.5 text-slate-500">
-              <li><button onClick={() => setActiveTab('overview')} className="hover:text-slate-900 dark:hover:text-slate-200">Live CPCB NAQI</button></li>
-              <li><button onClick={() => setActiveTab('health')} className="hover:text-slate-900 dark:hover:text-slate-200">Body &amp; Inversion</button></li>
-              <li><button onClick={() => setActiveTab('routines')} className="hover:text-slate-900 dark:hover:text-slate-200">Routines &amp; IAQ</button></li>
+              <li><button onClick={() => handleChangeTab('overview')} className="hover:text-slate-900 dark:hover:text-slate-200">Live CPCB NAQI</button></li>
+              <li><button onClick={() => handleChangeTab('health')} className="hover:text-slate-900 dark:hover:text-slate-200">Body &amp; Inversion</button></li>
+              <li><button onClick={() => handleChangeTab('routines')} className="hover:text-slate-900 dark:hover:text-slate-200">Routines &amp; IAQ</button></li>
             </ul>
           </div>
           <div className="space-y-2">

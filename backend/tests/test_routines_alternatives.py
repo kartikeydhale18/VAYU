@@ -130,6 +130,19 @@ def test_apply_smog_overrides_and_recovery():
     assert vent_mixed["is_smog_adapted"] is True
     assert "Sealed" in vent_mixed["task_title"]
 
+    # Single-point forecast returns None for safest_window, but outdoor_pm25 > 120 must still seal windows
+    single_point = [{"time": "14:00", "pm25": 200.0}]
+    assert find_safest_two_hour_window(single_point) is None
+    blocked_no_win = apply_smog_overrides(
+        build_default_base_tasks(),
+        naqi=400,
+        safest_window=None,
+        outdoor_pm25=200.0,
+    )
+    vent_no_win = next(t for t in blocked_no_win if t["task_id"] == "home_ventilation")
+    assert vent_no_win["is_smog_adapted"] is True
+    assert "Sealed" in vent_no_win["task_title"]
+
 
 @pytest.mark.asyncio
 async def test_routine_and_alternatives_endpoints(client):

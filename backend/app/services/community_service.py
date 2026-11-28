@@ -21,11 +21,11 @@ _WHITESPACE_RE = re.compile(r"\s+")
 
 
 def sanitize_landmark_note(raw_note: Optional[str]) -> Optional[str]:
-    """Strip HTML/script tags, decode/escape cleanly, and cap at 100 chars."""
+    """Strip HTML/script tags, any unmatched angle brackets, and cap at 100 chars."""
     if not raw_note:
         return None
     unescaped = html.unescape(raw_note)
-    no_tags = _TAG_RE.sub("", unescaped)
+    no_tags = _TAG_RE.sub("", unescaped).replace("<", "").replace(">", "")
     cleaned = _WHITESPACE_RE.sub(" ", no_tags).strip()
     if not cleaned:
         return None

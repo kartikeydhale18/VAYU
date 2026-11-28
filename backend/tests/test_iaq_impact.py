@@ -81,8 +81,9 @@ def test_all_five_impact_formulas():
     with pytest.raises(ValueError):
         calculate_purifier_ach(1e308, 1e-308)
 
-    # 5. INR Saved
+    # 5. INR Saved (with occupancy adjustment for vehicle-level modes)
     assert calculate_inr_saved("petrol_car", "metro_per_pkm", 10.0) == 70.0
+    assert calculate_inr_saved("petrol_car", "metro_per_pkm", 10.0, occupancy=2) == 22.5
 
 
 def test_preview_choice_impact_bundle():

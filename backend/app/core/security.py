@@ -104,10 +104,14 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 _ENC_PREFIX = "enc::v1::"
+_DEV_STATIC_DATA_KEY = hashlib.sha256(b"vayu-dev-only-static-data-key-set-DATA_ENCRYPTION_KEY-in-prod").digest()
 
 
 def _get_aes256_key() -> bytes:
-    """Derive a 32-byte AES-256 key from DATA_ENCRYPTION_KEY or JWT_SECRET_KEY."""
+    """
+    Return the 32-byte AES-256 key strictly from DATA_ENCRYPTION_KEY (independent of JWT_SECRET_KEY)
+    so rotating JWT_SECRET_KEY never breaks encrypted database rows.
+    """
     raw_secret = (settings.DATA_ENCRYPTION_KEY or "").strip()
     if raw_secret:
         try:
@@ -117,7 +121,7 @@ def _get_aes256_key() -> bytes:
         except Exception:
             pass
         return hashlib.sha256(raw_secret.encode("utf-8")).digest()
-    return hashlib.sha256(f"{settings.JWT_SECRET_KEY}:vayu-aes256-gcm".encode("utf-8")).digest()
+    return _DEV_STATIC_DATA_KEY
 
 
 def encrypt_text(plaintext: Optional[str]) -> Optional[str]:

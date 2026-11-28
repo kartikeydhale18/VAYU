@@ -14,8 +14,11 @@ def test_sanitize_landmark_note_strips_html_and_caps_100():
 
     assert sanitize_landmark_note("   <div></div>  ") is None
     assert sanitize_landmark_note(None) is None
-    # HTML entities / escaped tags are stripped cleanly
+    # HTML entities / escaped tags and unmatched angle brackets are stripped cleanly
     assert sanitize_landmark_note("  &lt;b&gt;Metro&lt;/b&gt; Gate 2 ") == "Metro Gate 2"
+    unmatched = sanitize_landmark_note("<img src=x onerror=alert(1) near gate")
+    assert unmatched is not None
+    assert "<" not in unmatched and ">" not in unmatched
 
 
 @pytest.mark.asyncio

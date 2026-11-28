@@ -96,11 +96,17 @@ def calculate_inr_saved(
     to_mode: str,
     distance_km: float,
     extra_savings_inr: float = 0.0,
+    occupancy: int = 1,
 ) -> float:
-    """Formula 5: Estimated direct INR savings from commute or habit swap."""
+    """Formula 5: Estimated direct INR savings from commute or habit swap (occupancy-adjusted)."""
     safe_dist = max(0.0, distance_km)
+    safe_occ = max(1, occupancy)
     from_cost = _COMMUTE_INR_PER_KM.get(from_mode, 0.0)
     to_cost = _COMMUTE_INR_PER_KM.get(to_mode, 0.0)
+    if not from_mode.endswith("_per_pkm") and from_mode != "walking_cycling":
+        from_cost = from_cost / safe_occ
+    if not to_mode.endswith("_per_pkm") and to_mode != "walking_cycling":
+        to_cost = to_cost / safe_occ
     commute_delta = max(0.0, (from_cost - to_cost) * safe_dist)
     return round(commute_delta + max(0.0, extra_savings_inr), 2)
 
@@ -133,6 +139,6 @@ def preview_choice_impact(
         "cigarettes_after": round(raw_cig_after, 2),
         "cigarettes_avoided": round(max(0.0, raw_cig_before - raw_cig_after), 2),
         "co2_saved_kg": calculate_commute_co2_saved_kg(from_commute, to_commute, distance_km, occupancy),
-        "inr_saved": calculate_inr_saved(from_commute, to_commute, distance_km),
+        "inr_saved": calculate_inr_saved(from_commute, to_commute, distance_km, occupancy=occupancy),
         "purifier_ach": calculate_purifier_ach(purifier_cadr, room_volume_m3),
     }
