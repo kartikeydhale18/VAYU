@@ -148,7 +148,8 @@ export const Dashboard: React.FC = () => {
             <AQIComparisonGrid />
 
             <IAQRiskCard
-              outdoorPm25={Number(aqiData?.raw_pollutants?.pm2_5 ?? 60)}
+              outdoorPm25={aqiData?.raw_pollutants?.pm2_5 != null ? Number(aqiData.raw_pollutants.pm2_5) : null}
+              aqiLoading={aqiLoading}
               isAuthenticated={isAuthenticated}
               onPromptAuth={(reason) => setAuthModalReason(reason)}
             />
@@ -260,7 +261,8 @@ export const Dashboard: React.FC = () => {
         {activeTab === 'routines' && (
           <div className="space-y-8">
             <IAQRiskCard
-              outdoorPm25={Number(aqiData?.raw_pollutants?.pm2_5 ?? 60)}
+              outdoorPm25={aqiData?.raw_pollutants?.pm2_5 != null ? Number(aqiData.raw_pollutants.pm2_5) : null}
+              aqiLoading={aqiLoading}
               isAuthenticated={isAuthenticated}
               onPromptAuth={(reason) => setAuthModalReason(reason)}
             />

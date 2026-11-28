@@ -38,12 +38,37 @@ def test_safest_two_hour_window_logic():
     assert best["label"] == "14:00 – 16:00"
     assert best["avg_pm25"] == 41.0
 
-    # 25+ points must search all pairs including indices 23-24
-    long_hourly = [{"time": f"{h % 24:02d}:00", "pm25": 100.0} for h in range(23)]
-    long_hourly.extend([{"time": "23:00", "pm25": 1.0}, {"time": "00:00", "pm25": 1.0}])
+    # 25+ points must search all pairs including indices 23-24 within waking hours
+    long_hourly = [{"time": f"{(6 + h) % 24:02d}:00", "pm25": 100.0} for h in range(23)]
+    long_hourly.extend([{"time": "14:00", "pm25": 1.0}, {"time": "15:00", "pm25": 1.0}])
     long_best = find_safest_two_hour_window(long_hourly)
     assert long_best is not None
     assert long_best["avg_pm25"] == 1.0
+
+    # Midnight low (02:00 - 04:00) must be ignored in favor of waking hours (06:00 - 21:00)
+    waking_test = [
+        {"time": "02:00", "pm25": 5.0},
+        {"time": "03:00", "pm25": 5.0},
+        {"time": "14:00", "pm25": 25.0},
+        {"time": "15:00", "pm25": 25.0},
+    ]
+    waking_best = find_safest_two_hour_window(waking_test)
+    assert waking_best is not None
+    assert waking_best["start_time"] == "14:00"
+
+    # Equally clean afternoon hours (1 PM - 4 PM at ~22-23 ug/m3) expand beyond 2 hrs
+    flat_clean = [
+        {"time": "12:00", "pm25": 48.0},
+        {"time": "13:00", "pm25": 22.0},
+        {"time": "14:00", "pm25": 23.0},
+        {"time": "15:00", "pm25": 22.0},
+        {"time": "16:00", "pm25": 23.0},
+        {"time": "17:00", "pm25": 45.0},
+    ]
+    expanded = find_safest_two_hour_window(flat_clean)
+    assert expanded is not None
+    assert expanded["duration_hours"] == 4
+    assert expanded["label"] == "13:00 – 17:00"
 
 
 def test_apply_smog_overrides_when_naqi_over_400():

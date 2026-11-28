@@ -96,12 +96,12 @@ async def _call_gemini(
                 headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                 json=payload,
             )
-        except httpx.TimeoutException as exc:
-            raise LLMProviderError("gemini", 504, f"Gemini timeout: {exc}") from exc
+        except (httpx.TimeoutException, httpx.HTTPError) as exc:
+            status = 504 if isinstance(exc, httpx.TimeoutException) else None
+            raise LLMProviderError("gemini", status, f"Gemini transport error: {exc}") from exc
 
-    if resp.status_code == 429 or resp.status_code >= 500:
+    if resp.status_code >= 400:
         raise LLMProviderError("gemini", resp.status_code, f"Gemini HTTP {resp.status_code}")
-    resp.raise_for_status()
     return resp.json()
 
 
@@ -110,12 +110,12 @@ async def _run_gemini_with_tools(
     context: Dict[str, Any],
     household: Household,
     db: AsyncSession,
+    turn_state: Optional[Dict[str, Any]] = None,
     correction_note: Optional[str] = None,
 ) -> Tuple[str, List[Dict[str, Any]], bool]:
     """Execute Gemini generator with up to 2 tool-call rounds."""
     contents: List[Dict[str, Any]] = [{"role": "user", "parts": [{"text": user_message}]}]
-    tool_outputs: List[Dict[str, Any]] = []
-    routine_updated = False
+    state = turn_state if turn_state is not None else {"tool_outputs": [], "routine_updated": False}
     sys_prompt = _system_prompt(context, correction_note)
 
     for _ in range(3):
@@ -126,7 +126,11 @@ async def _run_gemini_with_tools(
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
         if not fn_calls:
             text_parts = [p.get("text", "") for p in parts if "text" in p]
-            return "".join(text_parts).strip() or "I am ready to help with your air quality and routine.", tool_outputs, routine_updated
+            return (
+                "".join(text_parts).strip() or "I am ready to help with your air quality and routine.",
+                state["tool_outputs"],
+                state["routine_updated"],
+            )
 
         contents.append({"role": "model", "parts": parts})
         fn_responses = []
@@ -137,14 +141,14 @@ async def _run_gemini_with_tools(
                 result, mutated = await execute_tool(fn_name, fn_args, household, db)
             except Exception as exc:
                 result, mutated = {"error": str(exc)}, False
-            routine_updated = routine_updated or mutated
-            tool_outputs.append({"tool": fn_name, "output": result})
+            state["routine_updated"] = state["routine_updated"] or mutated
+            state["tool_outputs"].append({"tool": fn_name, "output": result})
             fn_responses.append({
                 "functionResponse": {"name": fn_name, "response": {"result": result}}
             })
         contents.append({"role": "user", "parts": fn_responses})
 
-    return "Routine check complete.", tool_outputs, routine_updated
+    return "Routine check complete.", state["tool_outputs"], state["routine_updated"]
 
 
 async def _call_groq_chat(
@@ -176,12 +180,12 @@ async def _call_groq_chat(
                 headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}"},
                 json=payload,
             )
-        except httpx.TimeoutException as exc:
-            raise LLMProviderError("groq", 504, f"Groq timeout: {exc}") from exc
+        except (httpx.TimeoutException, httpx.HTTPError) as exc:
+            status = 504 if isinstance(exc, httpx.TimeoutException) else None
+            raise LLMProviderError("groq", status, f"Groq transport error: {exc}") from exc
 
-    if resp.status_code == 429 or resp.status_code >= 500:
+    if resp.status_code >= 400:
         raise LLMProviderError("groq", resp.status_code, f"Groq HTTP {resp.status_code}")
-    resp.raise_for_status()
     return resp.json()
 
 
@@ -190,22 +194,22 @@ async def _run_groq_fallback_generator(
     context: Dict[str, Any],
     household: Household,
     db: AsyncSession,
+    turn_state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, List[Dict[str, Any]], bool]:
-    """Fallback Generator using Groq 70B when Gemini hits HTTP 429 or times out."""
+    """Fallback Generator using Groq when Gemini fails or times out."""
     openai_tools = [{"type": "function", "function": t} for t in TOOL_DECLARATIONS]
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": _system_prompt(context)},
         {"role": "user", "content": user_message},
     ]
-    tool_outputs: List[Dict[str, Any]] = []
-    routine_updated = False
+    state = turn_state if turn_state is not None else {"tool_outputs": [], "routine_updated": False}
 
     for _ in range(3):
         data = await _call_groq_chat(settings.GROQ_FALLBACK_MODEL, messages, tools=openai_tools)
         msg = data["choices"][0]["message"]
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
-            return (msg.get("content") or "").strip(), tool_outputs, routine_updated
+            return (msg.get("content") or "").strip(), state["tool_outputs"], state["routine_updated"]
 
         messages.append(msg)
         for tc in tool_calls:
@@ -215,15 +219,15 @@ async def _run_groq_fallback_generator(
                 result, mutated = await execute_tool(fn_name, raw_args, household, db)
             except Exception as exc:
                 result, mutated = {"error": str(exc)}, False
-            routine_updated = routine_updated or mutated
-            tool_outputs.append({"tool": fn_name, "output": result})
+            state["routine_updated"] = state["routine_updated"] or mutated
+            state["tool_outputs"].append({"tool": fn_name, "output": result})
             messages.append({
                 "role": "tool",
                 "tool_call_id": tc["id"],
                 "content": json.dumps(result),
             })
 
-    return "Routine check complete.", tool_outputs, routine_updated
+    return "Routine check complete.", state["tool_outputs"], state["routine_updated"]
 
 
 async def run_critic(
@@ -276,28 +280,42 @@ async def stream_dual_llm_response(
     household: Household,
     db: AsyncSession,
 ) -> AsyncGenerator[str, None]:
-    """Orchestrate Gemini Generator + Groq Critic + mutual 429 fallback over SSE."""
+    """Orchestrate Gemini Generator + Groq Critic + mutual fallback over SSE."""
     yield _sse_event("status", {"message": "Checking context & air quality..."})
 
+    turn_state: Dict[str, Any] = {"tool_outputs": [], "routine_updated": False}
     used_fallback = False
+
     try:
-        draft, tool_outputs, routine_updated = await _run_gemini_with_tools(
+        draft, outs, mutated = await _run_gemini_with_tools(
             user_message=user_message,
             context=context,
             household=household,
             db=db,
+            turn_state=turn_state,
         )
+        if mutated:
+            turn_state["routine_updated"] = True
+        if outs and not turn_state["tool_outputs"]:
+            turn_state["tool_outputs"].extend(outs)
     except LLMProviderError:
         used_fallback = True
         yield _sse_event("status", {"message": "Switching to backup AI model..."})
         try:
-            draft, tool_outputs, routine_updated = await _run_groq_fallback_generator(
+            draft, outs, mutated = await _run_groq_fallback_generator(
                 user_message=user_message,
                 context=context,
                 household=household,
                 db=db,
+                turn_state=turn_state,
             )
+            if mutated:
+                turn_state["routine_updated"] = True
+            if outs and not turn_state["tool_outputs"]:
+                turn_state["tool_outputs"].extend(outs)
         except LLMProviderError:
+            if turn_state["routine_updated"]:
+                yield _sse_event("routine_updated", {"routine_updated": True})
             yield _sse_event(
                 "error",
                 {
@@ -307,30 +325,62 @@ async def stream_dual_llm_response(
                     )
                 },
             )
-            yield _sse_event("done", {"routine_updated": False})
+            yield _sse_event("done", {"routine_updated": turn_state["routine_updated"]})
             return
 
-    # Smart Routing: run Groq 8B Critic only on high-stakes turns when Gemini was primary
-    if not used_fallback and should_verify(context, tool_called=bool(tool_outputs)):
+    # Smart Routing: run Groq Critic only on high-stakes turns when Gemini was primary
+    if not used_fallback and should_verify(context, tool_called=bool(turn_state["tool_outputs"])):
         yield _sse_event("status", {"message": "Verifying safety & numbers..."})
+        verdict: Optional[CriticVerdict] = None
         try:
-            verdict = await run_critic(tool_outputs=tool_outputs, context=context, generator_draft=draft)
-            if not verdict.approved and verdict.issue:
-                yield _sse_event("status", {"message": "Refining safety guidance..."})
-                draft, retry_outputs, retry_mutated = await _run_gemini_with_tools(
+            verdict = await run_critic(
+                tool_outputs=turn_state["tool_outputs"],
+                context=context,
+                generator_draft=draft,
+            )
+        except (LLMProviderError, Exception):
+            # Critic unavailable -> degrade gracefully to solo Gemini draft
+            verdict = None
+
+        if verdict is not None and not verdict.approved and verdict.issue:
+            yield _sse_event("status", {"message": "Refining safety guidance..."})
+            try:
+                draft, retry_outs, retry_mutated = await _run_gemini_with_tools(
                     user_message=user_message,
                     context=context,
                     household=household,
                     db=db,
+                    turn_state=turn_state,
                     correction_note=verdict.issue,
                 )
-                tool_outputs.extend(retry_outputs)
-                routine_updated = routine_updated or retry_mutated
-        except (LLMProviderError, Exception):
-            # Groq Critic outage degrades gracefully to solo Gemini draft
-            pass
+                if retry_mutated:
+                    turn_state["routine_updated"] = True
+                if retry_outs and not turn_state["tool_outputs"]:
+                    turn_state["tool_outputs"].extend(retry_outs)
+                revised_verdict = await run_critic(
+                    tool_outputs=turn_state["tool_outputs"],
+                    context=context,
+                    generator_draft=draft,
+                )
+                if not revised_verdict.approved:
+                    raise LLMProviderError("critic", None, revised_verdict.issue or "Revised draft rejected")
+            except (LLMProviderError, Exception):
+                # Never stream a draft when Critic rejected and safety verification could not pass
+                if turn_state["routine_updated"]:
+                    yield _sse_event("routine_updated", {"routine_updated": True})
+                yield _sse_event(
+                    "error",
+                    {
+                        "message": (
+                            "Unable to complete safety verification for this response. "
+                            "Please follow live CPCB NAQI alerts and keep sensitive family members indoors during high smog."
+                        )
+                    },
+                )
+                yield _sse_event("done", {"routine_updated": turn_state["routine_updated"]})
+                return
 
-    if routine_updated:
+    if turn_state["routine_updated"]:
         yield _sse_event("routine_updated", {"routine_updated": True})
 
     # Stream draft tokens smoothly over SSE
@@ -339,4 +389,4 @@ async def stream_dual_llm_response(
         chunk = word if idx == 0 else f" {word}"
         yield _sse_event("token", {"text": chunk})
 
-    yield _sse_event("done", {"routine_updated": routine_updated})
+    yield _sse_event("done", {"routine_updated": turn_state["routine_updated"]})

@@ -9,10 +9,21 @@ Deterministic Routine Engine:
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
+
+try:
+    _IST_ZONE = ZoneInfo("Asia/Kolkata")
+except ZoneInfoNotFoundError:
+    _IST_ZONE = timezone(timedelta(hours=5, minutes=30))
+
+
+def get_household_today() -> date:
+    """Return today's calendar date in Indian Standard Time (Asia/Kolkata)."""
+    return datetime.now(_IST_ZONE).date()
 
 from backend.app.models.routine import ActionLog, BaseRoutine, DailyRoutine
 from backend.app.models.user import Household
@@ -31,19 +42,32 @@ def _add_one_hour(time_str: str) -> str:
     return f"{next_hr:02d}:{parts[1]}"
 
 
+def _is_waking_hour(time_str: str) -> bool:
+    parts = time_str.strip().split(":")
+    if len(parts) != 2 or not parts[0].isdigit():
+        return True
+    hr = int(parts[0])
+    return 6 <= hr < 21
+
+
 def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) -> Optional[Dict[str, Any]]:
     """
-    Find the lowest-PM2.5 consecutive 2-hour window from hourly forecast.
+    Find the cleanest consecutive window (>= 2 hours) within waking hours (06:00 - 21:00),
+    expanding to adjacent waking hours within 15% (or 5 ug/m3) and CPCB safe limit (<= 60 ug/m3).
     Returns None when insufficient forecast points (< 2) exist.
     """
     if not hourly_forecast or len(hourly_forecast) < 2:
         return None
 
-    best_idx = 0
+    best_idx = -1
     best_avg = float("inf")
     limit = len(hourly_forecast) - 1
 
     for idx in range(limit):
+        t1 = str(hourly_forecast[idx].get("time", ""))
+        t2 = str(hourly_forecast[idx + 1].get("time", ""))
+        if not (_is_waking_hour(t1) and _is_waking_hour(t2)):
+            continue
         p1 = float(hourly_forecast[idx].get("pm25", 0.0))
         p2 = float(hourly_forecast[idx + 1].get("pm25", 0.0))
         avg = (p1 + p2) / 2.0
@@ -51,18 +75,63 @@ def find_safest_two_hour_window(hourly_forecast: List[Dict[str, Any]] | None) ->
             best_avg = avg
             best_idx = idx
 
-    start_time = str(hourly_forecast[best_idx].get("time", "14:00"))
+    restrict_waking = best_idx != -1
+    if best_idx == -1:
+        best_idx = 0
+        for idx in range(limit):
+            p1 = float(hourly_forecast[idx].get("pm25", 0.0))
+            p2 = float(hourly_forecast[idx + 1].get("pm25", 0.0))
+            avg = (p1 + p2) / 2.0
+            if avg < best_avg:
+                best_avg = avg
+                best_idx = idx
+
+    start_idx = best_idx
+    end_idx = best_idx + 1
+    tolerance = max(5.0, best_avg * 0.15)
+    # CPCB India 24-hr NAAQS safe threshold for PM2.5 is 60 ug/m3
+    cpcb_safe_pm25 = 60.0
+
+    while True:
+        left_t = str(hourly_forecast[start_idx - 1].get("time", "")) if start_idx > 0 else ""
+        right_t = str(hourly_forecast[end_idx + 1].get("time", "")) if end_idx < len(hourly_forecast) - 1 else ""
+        left_pm = float(hourly_forecast[start_idx - 1].get("pm25", 999.0)) if start_idx > 0 else None
+        right_pm = float(hourly_forecast[end_idx + 1].get("pm25", 999.0)) if end_idx < len(hourly_forecast) - 1 else None
+        can_left = (
+            left_pm is not None
+            and (not restrict_waking or _is_waking_hour(left_t))
+            and left_pm <= cpcb_safe_pm25
+            and left_pm <= best_avg + tolerance
+        )
+        can_right = (
+            right_pm is not None
+            and (not restrict_waking or _is_waking_hour(right_t))
+            and right_pm <= cpcb_safe_pm25
+            and right_pm <= best_avg + tolerance
+        )
+        if not can_left and not can_right:
+            break
+        if can_left and (not can_right or left_pm <= right_pm):  # type: ignore[operator]
+            start_idx -= 1
+        else:
+            end_idx += 1
+
+    duration_hours = end_idx - start_idx + 1
+    avg_pm = sum(float(hourly_forecast[i].get("pm25", 0.0)) for i in range(start_idx, end_idx + 1)) / duration_hours
+
+    start_time = str(hourly_forecast[start_idx].get("time", "14:00"))
     end_time = (
-        str(hourly_forecast[best_idx + 2]["time"])
-        if best_idx + 2 < len(hourly_forecast)
-        else _add_one_hour(str(hourly_forecast[best_idx + 1].get("time", "15:00")))
+        str(hourly_forecast[end_idx + 1]["time"])
+        if end_idx + 1 < len(hourly_forecast)
+        else _add_one_hour(str(hourly_forecast[end_idx].get("time", "15:00")))
     )
 
     return {
         "start_time": start_time,
         "end_time": end_time,
+        "duration_hours": duration_hours,
         "label": f"{start_time} – {end_time}",
-        "avg_pm25": round(best_avg, 1),
+        "avg_pm25": round(avg_pm, 1),
     }
 
 
@@ -180,6 +249,8 @@ async def get_or_create_daily_routine(
     hourly_forecast: List[Dict[str, Any]] | None = None,
 ) -> DailyRoutine:
     """Idempotently clone base_routines into daily_routines for (household_id, date)."""
+    safest = find_safest_two_hour_window(hourly_forecast)
+
     existing_res = await db.execute(
         select(DailyRoutine).where(
             DailyRoutine.household_id == household.id,
@@ -188,6 +259,11 @@ async def get_or_create_daily_routine(
     )
     existing = existing_res.scalar_one_or_none()
     if existing:
+        recomputed = apply_smog_overrides(existing.tasks or [], naqi=naqi, safest_window=safest)
+        if recomputed != (existing.tasks or []):
+            existing.tasks = recomputed
+            await db.commit()
+            await db.refresh(existing)
         return existing
 
     base_res = await db.execute(
@@ -227,7 +303,6 @@ async def get_or_create_daily_routine(
             for row in base_rows
         ]
 
-    safest = find_safest_two_hour_window(hourly_forecast)
     adapted_tasks = apply_smog_overrides(tasks_to_clone, naqi=naqi, safest_window=safest)
 
     daily = DailyRoutine(

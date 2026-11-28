@@ -3,7 +3,6 @@
 Security: household_id is ALWAYS injected from the verified JWT session, never from LLM arguments.
 """
 
-from datetime import date
 from typing import Any, Dict, Literal, Optional, Tuple
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +14,7 @@ from backend.app.services.env_service import get_live_aqi
 from backend.app.services.impact_service import preview_choice_impact
 from backend.app.services.routine_service import (
     find_safest_two_hour_window,
+    get_household_today,
     get_or_create_daily_routine,
     perform_task_action,
 )
@@ -88,6 +88,7 @@ TOOL_DECLARATIONS = [
                 "from_commute": {"type": "string"},
                 "to_commute": {"type": "string"},
                 "distance_km": {"type": "number"},
+                "duration_hours": {"type": "number", "description": "Exposure duration in hours (default 1.0)."},
                 "mask_before": {"type": "string"},
                 "mask_after": {"type": "string"},
             },
@@ -135,18 +136,19 @@ async def execute_tool(
 
     if name == "update_daily_routine":
         args = UpdateDailyRoutineArgs(**raw_args)
+        today_ist = get_household_today()
         # Ensure today's daily_routine exists before mutating it
         await get_or_create_daily_routine(
             db=db,
             household=household,
-            routine_date=date.today(),
+            routine_date=today_ist,
             naqi=150,
             hourly_forecast=[],
         )
         updated = await perform_task_action(
             db=db,
             household_id=str(household.id),
-            routine_date=date.today(),
+            routine_date=today_ist,
             task_id=args.task_id,
             action=args.action,
             chosen_alternative=args.chosen_alternative,

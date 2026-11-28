@@ -18,7 +18,8 @@ interface IAQEstimate {
 }
 
 interface IAQRiskCardProps {
-  outdoorPm25: number;
+  outdoorPm25: number | null;
+  aqiLoading?: boolean;
   isAuthenticated: boolean;
   onPromptAuth: (reason: string) => void;
 }
@@ -50,12 +51,13 @@ function getRiskStyle(score: number) {
 
 export const IAQRiskCard: React.FC<IAQRiskCardProps> = ({
   outdoorPm25,
+  aqiLoading = false,
   isAuthenticated,
   onPromptAuth,
 }) => {
   const { data, isLoading, isError } = useQuery<IAQEstimate>({
-    queryKey: ['iaq-estimate', Math.round(outdoorPm25)],
-    enabled: isAuthenticated,
+    queryKey: ['iaq-estimate', outdoorPm25 !== null ? Math.round(outdoorPm25) : null],
+    enabled: isAuthenticated && outdoorPm25 !== null,
     queryFn: async () => {
       const res = await api.get(`/iaq/estimate?outdoor_pm25=${outdoorPm25}`);
       return res.data;
@@ -90,8 +92,16 @@ export const IAQRiskCard: React.FC<IAQRiskCardProps> = ({
     );
   }
 
-  if (isLoading) {
+  if (aqiLoading || isLoading) {
     return <div className="h-44 rounded-2xl bg-slate-200 dark:bg-[#12151E] animate-pulse border border-slate-200 dark:border-white/10" />;
+  }
+
+  if (outdoorPm25 === null) {
+    return (
+      <div className="rounded-2xl border border-amber-200 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/10 p-5 text-xs text-amber-800 dark:text-amber-300">
+        Outdoor PM2.5 data is unavailable, so Indoor Air Risk cannot be calibrated yet.
+      </div>
+    );
   }
 
   if (isError || !data) {

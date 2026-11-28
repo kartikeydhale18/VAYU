@@ -26,12 +26,14 @@ def _set_memory_cache(
     cache_key: Tuple[float, float],
     timestamp_utc: datetime,
     payload: Dict[str, Any],
-    cache_cutoff: datetime,
 ) -> None:
-    """Store entry in bounded L1 cache and evict expired or oldest entries."""
-    expired_keys = [k for k, (ts, _) in _memory_aqi_cache.items() if ts <= cache_cutoff and k != cache_key]
-    for k in expired_keys:
-        _memory_aqi_cache.pop(k, None)
+    """
+    Store entry in bounded LRU L1 cache without overwriting a newer timestamp.
+    Expired entries are retained up to capacity so they remain available for outage fallback.
+    """
+    existing = _memory_aqi_cache.get(cache_key)
+    if existing and existing[0] > timestamp_utc:
+        return
 
     _memory_aqi_cache[cache_key] = (timestamp_utc, payload)
     _memory_aqi_cache.move_to_end(cache_key)
@@ -183,12 +185,13 @@ async def get_live_aqi(
 
     # 1b. Check L1 In-Memory Grid Cache (<1ms, avoids DB & network round-trips)
     mem_entry = _memory_aqi_cache.get(cache_key)
+    expired_mem_ts: Optional[datetime] = None
     expired_mem_payload: Optional[Dict[str, Any]] = None
     if mem_entry:
         if mem_entry[0] > cache_cutoff:
             _memory_aqi_cache.move_to_end(cache_key)
             return {**mem_entry[1], "from_cache": True}
-        expired_mem_payload = mem_entry[1]
+        expired_mem_ts, expired_mem_payload = mem_entry
 
     # 2. Check Database Grid Cache
     cached_record: Optional[AQICache] = None
@@ -225,7 +228,7 @@ async def get_live_aqi(
                     "hourly_forecast": cached_record.hourly_forecast,
                     "updated_at": cached_record.updated_at.isoformat(),
                 }
-                _set_memory_cache(cache_key, db_updated_utc, payload, cache_cutoff)
+                _set_memory_cache(cache_key, db_updated_utc, payload)
                 return payload
         except Exception:
             # Skip DB upsert later if DB is unreachable on this request
@@ -293,7 +296,7 @@ async def get_live_aqi(
         }
 
         # 4. Upsert into aqi_cache (only if DB was reachable) and L1 memory cache
-        _set_memory_cache(cache_key, now_utc, result_payload, cache_cutoff)
+        _set_memory_cache(cache_key, now_utc, result_payload)
         if db is not None and db_reachable:
             try:
                 if cached_record:
@@ -322,7 +325,17 @@ async def get_live_aqi(
         return result_payload
 
     except Exception as exc:
-        # 5. Outage Fallback: If network fails or times out, serve last known cached data if available
+        # 5. Outage Fallback: Serve newest stale observation across DB and expired L1 cache
+        db_stale_ts = cached_record.updated_at.replace(tzinfo=timezone.utc) if cached_record is not None else None
+        if expired_mem_payload is not None and (
+            db_stale_ts is None or (expired_mem_ts is not None and expired_mem_ts >= db_stale_ts)
+        ):
+            return {
+                **expired_mem_payload,
+                "is_stale": True,
+                "from_cache": True,
+            }
+
         if cached_record is not None:
             cpcb_res = calculate_cpcb_naqi(
                 float(cached_record.raw_pollutants.get("pm2_5", 0.0)),
@@ -344,13 +357,6 @@ async def get_live_aqi(
                 "raw_pollutants": cached_record.raw_pollutants,
                 "hourly_forecast": cached_record.hourly_forecast,
                 "updated_at": cached_record.updated_at.isoformat(),
-            }
-
-        if expired_mem_payload is not None:
-            return {
-                **expired_mem_payload,
-                "is_stale": True,
-                "from_cache": True,
             }
         
         # Fallback baseline when completely offline with zero cache

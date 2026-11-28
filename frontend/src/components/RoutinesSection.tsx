@@ -69,7 +69,11 @@ export const RoutinesSection: React.FC<RoutinesSectionProps> = ({
     },
   });
 
-  const { data: weeklyImpact } = useQuery<WeeklyImpact>({
+  const {
+    data: weeklyImpact,
+    isLoading: weeklyLoading,
+    isError: weeklyError,
+  } = useQuery<WeeklyImpact>({
     queryKey: ['weekly-impact'],
     enabled: isAuthenticated,
     queryFn: async () => {
@@ -127,41 +131,50 @@ export const RoutinesSection: React.FC<RoutinesSectionProps> = ({
   return (
     <section className="space-y-6">
       {/* 7-Day Weekly Impact Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <Leaf className="h-3.5 w-3.5 text-emerald-500" /> 7-Day CO₂ Saved
+      <div className="space-y-2">
+        {weeklyError && (
+          <div className="text-xs text-amber-700 dark:text-amber-300">
+            Weekly impact totals unavailable right now.
           </div>
-          <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
-            {weeklyImpact ? weeklyImpact.co2_saved_kg.toFixed(2) : '0.00'}{' '}
-            <span className="text-xs font-normal text-slate-400">kg</span>
+        )}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <Leaf className="h-3.5 w-3.5 text-emerald-500" /> 7-Day CO₂ Saved
+            </div>
+            <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              {weeklyLoading || weeklyError || !weeklyImpact ? '—' : weeklyImpact.co2_saved_kg.toFixed(2)}{' '}
+              {!weeklyLoading && !weeklyError && weeklyImpact && (
+                <span className="text-xs font-normal text-slate-400">kg</span>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <IndianRupee className="h-3.5 w-3.5 text-teal-500" /> 7-Day Money Saved
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <IndianRupee className="h-3.5 w-3.5 text-teal-500" /> 7-Day Money Saved
+            </div>
+            <div className="text-2xl font-bold font-mono text-teal-600 dark:text-teal-300">
+              {weeklyLoading || weeklyError || !weeklyImpact ? '—' : `₹${Math.round(weeklyImpact.inr_saved)}`}
+            </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-teal-600 dark:text-teal-300">
-            ₹{weeklyImpact ? Math.round(weeklyImpact.inr_saved) : 0}
-          </div>
-        </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <CigaretteOff className="h-3.5 w-3.5 text-amber-500" /> Cigarettes Avoided
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <CigaretteOff className="h-3.5 w-3.5 text-amber-500" /> Cigarettes Avoided
+            </div>
+            <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-300">
+              {weeklyLoading || weeklyError || !weeklyImpact ? '—' : weeklyImpact.cigarettes_avoided.toFixed(1)}
+            </div>
           </div>
-          <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-300">
-            {weeklyImpact ? weeklyImpact.cigarettes_avoided.toFixed(1) : '0.0'}
-          </div>
-        </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <CheckSquare className="h-3.5 w-3.5 text-slate-500" /> Actions Logged
-          </div>
-          <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-            {weeklyImpact ? weeklyImpact.total_actions : 0}
+          <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-4 space-y-1">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <CheckSquare className="h-3.5 w-3.5 text-slate-500" /> Actions Logged
+            </div>
+            <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+              {weeklyLoading || weeklyError || !weeklyImpact ? '—' : weeklyImpact.total_actions}
+            </div>
           </div>
         </div>
       </div>

@@ -1,4 +1,3 @@
-from datetime import date
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +16,7 @@ from backend.app.services.alternatives_service import search_alternatives
 from backend.app.services.env_service import get_live_aqi
 from backend.app.services.routine_service import (
     find_safest_two_hour_window,
+    get_household_today,
     get_or_create_daily_routine,
     get_weekly_impact,
     perform_task_action,
@@ -49,7 +49,7 @@ async def get_today_routine(
     daily = await get_or_create_daily_routine(
         db=db,
         household=hh,
-        routine_date=date.today(),
+        routine_date=get_household_today(),
         naqi=int(aqi.get("cpcb_naqi", 100)),
         hourly_forecast=hourly,
     )
@@ -73,7 +73,7 @@ async def update_today_routine_action(
     daily = await perform_task_action(
         db=db,
         household_id=str(hh.id),
-        routine_date=date.today(),
+        routine_date=get_household_today(),
         task_id=payload.task_id,
         action=payload.action,
         chosen_alternative=payload.chosen_alternative,

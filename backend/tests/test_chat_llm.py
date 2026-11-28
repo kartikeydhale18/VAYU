@@ -58,14 +58,19 @@ async def test_critic_rejection_triggers_single_regeneration():
             ("AQI is 350 (Very Poor). Do indoor yoga instead.", [], True),
         ]
     )
-    critic_mock = AsyncMock(return_value=CriticVerdict(approved=False, issue="Unsafe outdoor jog for asthma at NAQI 350"))
+    critic_mock = AsyncMock(
+        side_effect=[
+            CriticVerdict(approved=False, issue="Unsafe outdoor jog for asthma at NAQI 350"),
+            CriticVerdict(approved=True, issue=None),
+        ]
+    )
 
     with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
          patch("backend.app.agents.llm_router.run_critic", critic_mock):
         events = [e async for e in stream_dual_llm_response("Walk kab karu?", ctx, hh, db=None)]
 
     assert gemini_mock.await_count == 2
-    assert critic_mock.await_count == 1
+    assert critic_mock.await_count == 2
     assert "indoor yoga" in _collect_token_text(events)
     assert "event: routine_updated" in "".join(events)
 
@@ -147,3 +152,67 @@ async def test_gemini_and_groq_client_payloads_and_critic_parse():
 
         groq_out = await _call_groq_chat("qwen/qwen3.8-27b", [{"role": "user", "content": "hi"}])
         assert "choices" in groq_out
+
+
+@pytest.mark.asyncio
+async def test_critic_rejection_with_failed_correction_never_streams_rejected_draft():
+    hh = _dummy_household()
+    ctx = {"city": "Delhi", "pin_code": "110001", "live_naqi": 450, "severe_smog_flag": True, "vulnerabilities": ["asthma"], "from_screen": "routines"}
+
+    gemini_mock = AsyncMock(
+        side_effect=[
+            ("Go jog outside at 6 AM.", [{"tool": "get_aqi_forecast", "output": {"cpcb_naqi": 450}}], False),
+            LLMProviderError("gemini", 504, "Timeout on correction"),
+        ]
+    )
+    critic_mock = AsyncMock(return_value=CriticVerdict(approved=False, issue="Unsafe outdoor jog at NAQI 450"))
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
+         patch("backend.app.agents.llm_router.run_critic", critic_mock):
+        events = [e async for e in stream_dual_llm_response("Walk?", ctx, hh, db=None)]
+
+    assert "jog outside" not in _collect_token_text(events)
+    assert "event: error" in "".join(events)
+
+
+@pytest.mark.asyncio
+async def test_gemini_403_normalizes_to_llm_provider_error():
+    with patch("backend.app.agents.llm_router.settings.GEMINI_API_KEY", "test-gem-key"), \
+         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        mock_post.return_value = httpx.Response(
+            403,
+            json={"error": "forbidden"},
+            request=httpx.Request("POST", "https://generativelanguage.googleapis.com"),
+        )
+        with pytest.raises(LLMProviderError) as exc_info:
+            await _call_gemini([{"role": "user", "parts": [{"text": "hi"}]}], "sys")
+        assert exc_info.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_revised_draft_still_rejected_blocks_stream():
+    hh = _dummy_household()
+    ctx = {"city": "Delhi", "pin_code": "110001", "live_naqi": 450, "severe_smog_flag": True, "vulnerabilities": ["asthma"], "from_screen": "routines"}
+
+    gemini_mock = AsyncMock(
+        side_effect=[
+            ("Go jog outside.", [], False),
+            ("Still go jog outside.", [], False),
+        ]
+    )
+    critic_mock = AsyncMock(return_value=CriticVerdict(approved=False, issue="Unsafe outdoor jog"))
+
+    with patch("backend.app.agents.llm_router._run_gemini_with_tools", gemini_mock), \
+         patch("backend.app.agents.llm_router.run_critic", critic_mock):
+        events = [e async for e in stream_dual_llm_response("Walk?", ctx, hh, db=None)]
+
+    assert "jog outside" not in _collect_token_text(events)
+    assert "event: error" in "".join(events)
+
+
+@pytest.mark.asyncio
+async def test_gemini_transport_error_normalizes_to_llm_provider_error():
+    with patch("backend.app.agents.llm_router.settings.GEMINI_API_KEY", "test-gem-key"), \
+         patch("httpx.AsyncClient.post", side_effect=httpx.ReadError("Connection reset")):
+        with pytest.raises(LLMProviderError):
+            await _call_gemini([{"role": "user", "parts": [{"text": "hi"}]}], "sys")

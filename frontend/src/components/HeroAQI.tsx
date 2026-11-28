@@ -217,7 +217,8 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
                         const heightPct = Math.max(10, Math.round((pt.pm25 / maxChartPm25) * 100));
                         const isSafeWindow =
                           safestWindow !== null &&
-                          (idx === safestWindow.startIdx || idx === safestWindow.startIdx + 1);
+                          idx >= safestWindow.startIdx &&
+                          idx <= safestWindow.endIdx;
                         const isSelected = activeBarIdx === idx;
 
                         let barColor = 'bg-slate-300 dark:bg-white/15';
@@ -270,7 +271,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
               <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/[0.07] text-xs">
                 <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                   <Clock className="h-3 w-3 text-teal-500" />
-                  Safest 2-hr window
+                  {safestWindow ? `Safest ${safestWindow.durationHours}-hr window` : 'Safest window'}
                 </span>
                 <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
                   {safestWindow ? safestWindow.label : 'Unavailable'}

@@ -161,7 +161,11 @@ export const Chat: React.FC = () => {
         <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => navigate(`/dashboard?tab=${encodeURIComponent(fromScreen)}`)}
+            onClick={() =>
+              navigate(
+                `/dashboard?tab=${encodeURIComponent(fromScreen)}${demoSmog ? '&demo_smog=true' : ''}`
+              )
+            }
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition"
           >
             <ArrowLeft className="h-4 w-4" />

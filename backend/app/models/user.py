@@ -13,7 +13,7 @@ def generate_uuid() -> str:
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
+    id = Column(PG_UUID(as_uuid=False), primary_key=True, default=generate_uuid)
     email = Column(String(255), unique=True, index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -24,8 +24,8 @@ class User(Base):
 class Household(Base):
     __tablename__ = "households"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    id = Column(PG_UUID(as_uuid=False), primary_key=True, default=generate_uuid)
+    user_id = Column(PG_UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     city = Column(String(100), nullable=False)
     pin_code = Column(String(10), nullable=False, index=True)
     latitude = Column(Float, nullable=False)
@@ -48,8 +48,8 @@ class Household(Base):
 class FamilyMember(Base):
     __tablename__ = "family_members"
 
-    id = Column(String(36), primary_key=True, default=generate_uuid)
-    household_id = Column(String(36), ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
+    id = Column(PG_UUID(as_uuid=False), primary_key=True, default=generate_uuid)
+    household_id = Column(PG_UUID(as_uuid=False), ForeignKey("households.id", ondelete="CASCADE"), nullable=False)
     label = Column(String(100), nullable=False)
     age_group = Column(String(50), nullable=False)  # infant_0_5, child_6_17, adult_18_59, senior_60_plus
     sensitivities = Column(JSON, default=list)      # asthma, allergic_rhinitis, copd_heart, pregnant

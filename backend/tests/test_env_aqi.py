@@ -139,6 +139,20 @@ async def test_get_live_aqi_uses_expired_l1_on_timeout():
     assert result["cpcb_naqi"] == 420
 
 
+def test_memory_cache_ignores_older_timestamp_and_retains_expired():
+    now = datetime.now(timezone.utc)
+    older = now - timedelta(hours=2)
+    env_service._set_memory_cache((18.52, 73.86), now, {"cpcb_naqi": 150})
+    # Attempt to overwrite with an older DB record -> must be ignored
+    env_service._set_memory_cache((18.52, 73.86), older, {"cpcb_naqi": 80})
+    assert env_service._memory_aqi_cache[(18.52, 73.86)][1]["cpcb_naqi"] == 150
+
+    # Writing another grid must NOT evict expired entries while below capacity
+    env_service._set_memory_cache((19.08, 72.88), older, {"cpcb_naqi": 95})
+    env_service._set_memory_cache((28.61, 77.21), now, {"cpcb_naqi": 220})
+    assert (19.08, 72.88) in env_service._memory_aqi_cache
+
+
 @pytest.mark.asyncio
 async def test_health_and_aqi_endpoints(client):
     health_res = await client.get("/api/health")
