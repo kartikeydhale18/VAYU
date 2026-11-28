@@ -1,8 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ShieldAlert, CheckCircle, AlertTriangle, Clock, Wind, Wifi, WifiOff } from 'lucide-react';
 import { DashboardTab } from './Navbar';
-import { findSafestTwoHourWindow, HourlyPoint } from '../utils/aqi';
+import { findSafestTwoHourWindow, formatTime12h, HourlyPoint } from '../utils/aqi';
 
 interface HeroAQIProps {
   city: string;
@@ -45,6 +45,8 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
 }) => {
   const scheme = useMemo(() => getAQIScheme(naqi), [naqi]);
   const StatusIcon = scheme.Icon;
+  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [pinnedBarIdx, setPinnedBarIdx] = useState<number | null>(null);
 
   const safestWindow = useMemo(
     () => findSafestTwoHourWindow(hourlyForecast),
@@ -53,6 +55,8 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
 
   const chartPoints = (hourlyForecast || []).slice(0, 24);
   const maxChartPm25 = Math.max(...chartPoints.map((p) => p.pm25), pm25, 50);
+  const activeBarIdx = hoveredBarIdx ?? pinnedBarIdx;
+  const activePoint = activeBarIdx !== null ? chartPoints[activeBarIdx] : null;
 
   const stats = [
     { value: String(naqi), unit: null, label: `CPCB NAQI`, accent: scheme.num },
@@ -171,7 +175,7 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
           {/* ── Right: 24-hr chart ──────────────────────────────── */}
           <div className="lg:col-span-5">
             <div className="rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50 dark:bg-obsidian-800/60 p-5 space-y-4 shadow-sm dark:shadow-xl">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500 dark:text-slate-500">
                     24-Hour PM2.5 Forecast
@@ -181,38 +185,81 @@ export const HeroAQI: React.FC<HeroAQIProps> = ({
                     Hourly Dispersion
                   </h2>
                 </div>
-                <span className="px-2 py-0.5 rounded border border-teal-400/30 bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10px] font-mono">
-                  µg/m³
-                </span>
+                {activePoint ? (
+                  <span className="px-2.5 py-1 rounded-md border border-teal-400/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200 text-[11px] font-mono font-semibold">
+                    {formatTime12h(activePoint.time)} · {Math.round(activePoint.pm25)} µg/m³
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded border border-teal-400/30 bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10px] font-mono">
+                    Hover/tap bar
+                  </span>
+                )}
               </div>
 
               {chartPoints.length > 0 ? (
-                <div className="h-28 flex items-end gap-0.5 pt-2">
-                  {chartPoints.map((pt, idx) => {
-                    const heightPct = Math.max(10, Math.round((pt.pm25 / maxChartPm25) * 100));
-                    const isSafeWindow =
-                      safestWindow !== null &&
-                      (idx === safestWindow.startIdx || idx === safestWindow.startIdx + 1);
+                <div className="space-y-1.5">
+                  <div className="flex items-stretch gap-2">
+                    {/* Y-axis: PM2.5 scale */}
+                    <div className="flex flex-col justify-between items-end pr-1 text-[10px] font-mono text-slate-400 dark:text-slate-500 select-none shrink-0">
+                      <span>{Math.round(maxChartPm25)}</span>
+                      <span className="text-[9px] uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        PM2.5
+                      </span>
+                      <span>0</span>
+                    </div>
 
-                    let barColor = 'bg-slate-300 dark:bg-white/10';
-                    if (isSafeWindow)       barColor = 'bg-teal-500 dark:bg-teal-400';
-                    else if (pt.pm25 > 250) barColor = 'bg-red-500/80 dark:bg-red-400/70';
-                    else if (pt.pm25 > 120) barColor = 'bg-orange-500/70 dark:bg-orange-400/60';
-                    else if (pt.pm25 > 60)  barColor = 'bg-amber-500/70 dark:bg-amber-400/60';
+                    {/* Bars */}
+                    <div
+                      onMouseLeave={() => setHoveredBarIdx(null)}
+                      className="flex-1 h-28 flex items-end gap-0.5 pt-1 border-l border-b border-slate-200 dark:border-white/10 pl-1.5 pb-1"
+                    >
+                      {chartPoints.map((pt, idx) => {
+                        const heightPct = Math.max(10, Math.round((pt.pm25 / maxChartPm25) * 100));
+                        const isSafeWindow =
+                          safestWindow !== null &&
+                          (idx === safestWindow.startIdx || idx === safestWindow.startIdx + 1);
+                        const isSelected = activeBarIdx === idx;
 
-                    return (
-                      <div
-                        key={idx}
-                        title={`${pt.time}: ${Math.round(pt.pm25)} µg/m³`}
-                        className="flex-1 flex flex-col items-center justify-end h-full"
-                      >
-                        <div
-                          style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-sm transition-all ${barColor}`}
-                        />
-                      </div>
-                    );
-                  })}
+                        let barColor = 'bg-slate-300 dark:bg-white/15';
+                        if (isSafeWindow)       barColor = 'bg-teal-500 dark:bg-teal-400';
+                        else if (pt.pm25 > 250) barColor = 'bg-red-500/80 dark:bg-red-400/70';
+                        else if (pt.pm25 > 120) barColor = 'bg-orange-500/70 dark:bg-orange-400/60';
+                        else if (pt.pm25 > 60)  barColor = 'bg-amber-500/70 dark:bg-amber-400/60';
+
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onMouseEnter={() => setHoveredBarIdx(idx)}
+                            onFocus={() => setHoveredBarIdx(idx)}
+                            onBlur={() => setHoveredBarIdx(null)}
+                            onClick={() => setPinnedBarIdx((prev) => (prev === idx ? null : idx))}
+                            aria-label={`${formatTime12h(pt.time)}: ${Math.round(pt.pm25)} µg/m³ PM2.5`}
+                            className="flex-1 flex flex-col items-center justify-end h-full focus:outline-none group"
+                          >
+                            <div
+                              style={{ height: `${heightPct}%` }}
+                              className={`w-full rounded-t-sm transition-all ${barColor} ${
+                                isSelected ? 'ring-2 ring-slate-900 dark:ring-white brightness-110' : 'group-hover:brightness-110'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* X-axis: Time ticks */}
+                  <div className="pl-9 flex items-center justify-between text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                    <span>{formatTime12h(chartPoints[0].time)}</span>
+                    {chartPoints[Math.floor(chartPoints.length / 2)] && (
+                      <span>{formatTime12h(chartPoints[Math.floor(chartPoints.length / 2)].time)}</span>
+                    )}
+                    <span>{formatTime12h(chartPoints[chartPoints.length - 1].time)}</span>
+                  </div>
+                  <div className="pl-9 text-center text-[9px] font-mono uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Time (Local)
+                  </div>
                 </div>
               ) : (
                 <div className="h-28 flex items-center justify-center text-xs text-slate-400 dark:text-slate-600 font-mono">

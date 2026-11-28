@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import Navbar, { DashboardTab, CityOption } from '../components/Navbar';
@@ -9,15 +9,16 @@ import SevereSmogBanner from '../components/SevereSmogBanner';
 import AQIComparisonGrid from '../components/AQIComparisonGrid';
 import AwarenessSection from '../components/AwarenessSection';
 import AuthPromptModal from '../components/AuthPromptModal';
+import IAQRiskCard from '../components/IAQRiskCard';
+import RoutinesSection from '../components/RoutinesSection';
+import AlternativesBrowser from '../components/AlternativesBrowser';
 import {
   Home,
   Sparkles,
   Lock,
-  CheckSquare,
   Users,
   Wind,
   ArrowRight,
-  ShieldCheck,
 } from 'lucide-react';
 
 const PUBLIC_CITIES: CityOption[] = [
@@ -29,11 +30,15 @@ const PUBLIC_CITIES: CityOption[] = [
 
 export const Dashboard: React.FC = () => {
   const { isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const isDemoUrl = searchParams.get('demo_smog') === 'true';
+  const initialTab = (searchParams.get('tab') as DashboardTab) || 'overview';
   const [demoSmog, setDemoSmog] = useState<boolean>(isDemoUrl);
   const [selectedCity, setSelectedCity] = useState<CityOption>(PUBLIC_CITIES[0]);
-  const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [activeTab, setActiveTab] = useState<DashboardTab>(
+    ['overview', 'health', 'routines', 'community'].includes(initialTab) ? initialTab : 'overview'
+  );
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
 
   const { data: household } = useQuery({
@@ -142,6 +147,12 @@ export const Dashboard: React.FC = () => {
 
             <AQIComparisonGrid />
 
+            <IAQRiskCard
+              outdoorPm25={Number(aqiData?.raw_pollutants?.pm2_5 ?? 60)}
+              isAuthenticated={isAuthenticated}
+              onPromptAuth={(reason) => setAuthModalReason(reason)}
+            />
+
             {isAuthenticated ? (
               <section className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-[#12151E] p-6 shadow-sm dark:shadow-none">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
@@ -238,8 +249,7 @@ export const Dashboard: React.FC = () => {
                   Live AQI data unavailable
                 </div>
                 <p className="text-xs text-amber-700 dark:text-amber-200/80 leading-relaxed">
-                  Unable to load live PM2.5 or hourly forecast data. Start the backend server or toggle{' '}
-                  <span className="font-semibold">Sim Smog</span> to preview physiological impact cards.
+                  Unable to load live PM2.5 or hourly forecast data. Start the backend server and refresh to view physiological impact cards.
                 </p>
               </div>
             )}
@@ -248,61 +258,21 @@ export const Dashboard: React.FC = () => {
 
         {/* TAB 3: ROUTINES & IAQ */}
         {activeTab === 'routines' && (
-          <section className="rounded-2xl border border-slate-200 bg-white dark:border-white/10 dark:bg-[#12151E] p-6 sm:p-10 space-y-5 shadow-sm dark:shadow-none">
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-teal-600 dark:text-teal-400">
-                  Phase 2 Module • Deterministic Core
-                </span>
-                <h2 className="text-xl sm:text-2xl font-bold text-slate-950 dark:text-white flex items-center gap-2">
-                  <CheckSquare className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-                  Daily Low-Emission Routine &amp; IAQ Risk
-                </h2>
-              </div>
-              {!isAuthenticated && <Lock className="h-5 w-5 text-slate-400 dark:text-slate-500 shrink-0" />}
-            </div>
+          <div className="space-y-8">
+            <IAQRiskCard
+              outdoorPm25={Number(aqiData?.raw_pollutants?.pm2_5 ?? 60)}
+              isAuthenticated={isAuthenticated}
+              onPromptAuth={(reason) => setAuthModalReason(reason)}
+            />
 
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">
-              Automatically adapts your family&apos;s morning commute, kitchen exhaust habits, and
-              ventilation schedule to today&apos;s lowest-PM2.5 window—with verified ₹ savings,
-              CO₂ avoided, and cigarette-equivalent metrics.
-            </p>
+            <RoutinesSection
+              demoSmog={demoSmog}
+              isAuthenticated={isAuthenticated}
+              onPromptAuth={(reason) => setAuthModalReason(reason)}
+            />
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {[
-                { title: 'Indoor Air Risk (0–100)', desc: 'Calibrated to tadka, incense, coils & floor level.' },
-                { title: '5 Impact Formulas', desc: 'Inhaled PM2.5 dose, WRI India CO₂, ACH & ₹ saved.' },
-                { title: 'Indian Alternatives', desc: '25–40 budget-filtered masks, DIY filters & transit.' },
-              ].map((card) => (
-                <div
-                  key={card.title}
-                  className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 dark:bg-[#0B0D13] dark:border-white/[0.08] space-y-1.5"
-                >
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">{card.title}</div>
-                  <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{card.desc}</div>
-                </div>
-              ))}
-            </div>
-
-            {!isAuthenticated ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setAuthModalReason(
-                    'Sign in to save your household setup and unlock your personalized Daily Routine & IAQ score.'
-                  )
-                }
-                className="px-5 py-2.5 rounded-lg bg-slate-900 text-white hover:bg-teal-600 dark:bg-white dark:text-slate-950 text-xs sm:text-sm font-semibold dark:hover:bg-teal-300 transition inline-flex items-center gap-2"
-              >
-                Sign in to Unlock Routines <ArrowRight className="h-4 w-4" />
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 dark:bg-teal-400/10 dark:border-teal-400/30 text-xs dark:text-teal-300 font-medium">
-                <ShieldCheck className="h-4 w-4" />
-                Signed in — Ready for Phase 2 Deterministic Core execution.
-              </div>
-            )}
-          </section>
+            <AlternativesBrowser />
+          </div>
         )}
 
         {/* TAB 4: COMMUNITY */}
@@ -384,13 +354,15 @@ export const Dashboard: React.FC = () => {
       {/* Bottom-Right AI FAB */}
       <button
         type="button"
-        onClick={() =>
-          setAuthModalReason(
-            isAuthenticated
-              ? 'VAYU AI Assistant is scheduled for Phase 3.'
-              : 'Sign in to chat with VAYU AI in English or Hindi and update your daily routine.'
-          )
-        }
+        onClick={() => {
+          if (isAuthenticated) {
+            navigate(`/chat?from=${activeTab}${demoSmog ? '&demo_smog=true' : ''}`);
+          } else {
+            setAuthModalReason(
+              'Sign in to chat with VAYU AI in English or Hinglish and update your daily routine.'
+            );
+          }
+        }}
         aria-label="Open VAYU AI Assistant"
         className="fixed bottom-6 right-6 z-40 h-14 w-14 rounded-full bg-slate-900 hover:bg-teal-600 text-white dark:bg-teal-400 dark:hover:bg-teal-300 dark:text-slate-950 shadow-xl flex items-center justify-center transition"
       >

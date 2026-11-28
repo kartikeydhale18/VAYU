@@ -7,6 +7,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Onboarding from './pages/Onboarding';
 import Dashboard from './pages/Dashboard';
+import Chat from './pages/Chat';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -53,6 +54,14 @@ export const App: React.FC = () => {
                 }
               />
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route
+                path="/chat"
+                element={
+                  <ProtectedRoute>
+                    <Chat />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </BrowserRouter>

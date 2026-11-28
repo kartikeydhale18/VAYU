@@ -150,6 +150,7 @@ export const AwarenessSection: React.FC<AwarenessSectionProps> = ({
               <button
                 key={key}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setActiveOrgan(key)}
                 className={`p-3 rounded-xl border text-left transition flex flex-col gap-1.5 ${
                   active

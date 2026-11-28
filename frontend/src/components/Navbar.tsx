@@ -168,6 +168,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="sm:hidden p-1.5 rounded-md text-slate-600 dark:text-slate-400"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label="Toggle mobile menu"
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -188,6 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 key={tab.id}
                 type="button"
+                aria-current={isActive ? 'true' : undefined}
                 onClick={() => onChangeTab(tab.id)}
                 className={`relative flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 shrink-0 transition-colors whitespace-nowrap ${
                   isActive
