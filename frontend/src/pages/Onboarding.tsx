@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import {
   CheckCircle2,
@@ -18,16 +19,65 @@ interface FamilyMemberForm {
   daily_distance_km: number;
 }
 
+const INDIAN_CITY_COORDS: Record<string, { lat: number; lon: number; pin: string }> = {
+  pune: { lat: 18.5204, lon: 73.8567, pin: '411001' },
+  delhi: { lat: 28.6139, lon: 77.209, pin: '110001' },
+  'new delhi': { lat: 28.6139, lon: 77.209, pin: '110001' },
+  mumbai: { lat: 19.076, lon: 72.8777, pin: '400001' },
+  bengaluru: { lat: 12.9716, lon: 77.5946, pin: '560001' },
+  bangalore: { lat: 12.9716, lon: 77.5946, pin: '560001' },
+  chennai: { lat: 13.0827, lon: 80.2707, pin: '600001' },
+  hyderabad: { lat: 17.385, lon: 78.4867, pin: '500001' },
+  kolkata: { lat: 22.5726, lon: 88.3639, pin: '700001' },
+  ahmedabad: { lat: 23.0225, lon: 72.5714, pin: '380001' },
+  jaipur: { lat: 26.9124, lon: 75.7873, pin: '302001' },
+  lucknow: { lat: 26.8467, lon: 80.9462, pin: '226001' },
+};
+
+async function resolveCityCoordinates(
+  cityName: string,
+  fallbackLat: number,
+  fallbackLon: number
+): Promise<{ lat: number; lon: number }> {
+  const key = cityName.trim().toLowerCase();
+  if (INDIAN_CITY_COORDS[key]) {
+    return { lat: INDIAN_CITY_COORDS[key].lat, lon: INDIAN_CITY_COORDS[key].lon };
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName.trim())}&count=1&countryCode=IN`,
+      { signal: controller.signal }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { results?: Array<{ latitude: number; longitude: number }> };
+      const first = data.results?.[0];
+      if (first && Number.isFinite(first.latitude) && Number.isFinite(first.longitude)) {
+        return { lat: first.latitude, lon: first.longitude };
+      }
+    }
+  } catch {
+    // Fall back to existing coordinates if geocoding lookup fails or times out
+  } finally {
+    clearTimeout(timeoutId);
+  }
+  return { lat: fallbackLat, lon: fallbackLon };
+}
+
 export const Onboarding: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [prefilled, setPrefilled] = useState(false);
+  const dirtyFieldsRef = useRef<Set<string>>(new Set());
 
   const [city, setCity] = useState('Pune');
   const [pinCode, setPinCode] = useState('411001');
-  const [latitude] = useState(18.5204);
-  const [longitude] = useState(73.8567);
+  const [latitude, setLatitude] = useState(18.5204);
+  const [longitude, setLongitude] = useState(73.8567);
   const [microEnvTags, setMicroEnvTags] = useState<string[]>(['dense_residential']);
   const [floorLevel, setFloorLevel] = useState('mid');
 
@@ -47,13 +97,65 @@ export const Onboarding: React.FC = () => {
     },
   ]);
 
+  const { data: existingHousehold } = useQuery({
+    queryKey: ['household-profile'],
+    queryFn: async () => {
+      try {
+        const res = await api.get('/household');
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!existingHousehold || prefilled) return;
+    const dirty = dirtyFieldsRef.current;
+    if (!dirty.has('city')) setCity(existingHousehold.city || 'Pune');
+    if (!dirty.has('pin_code')) setPinCode(existingHousehold.pin_code || '411001');
+    if (!dirty.has('coords')) {
+      if (typeof existingHousehold.latitude === 'number') setLatitude(existingHousehold.latitude);
+      if (typeof existingHousehold.longitude === 'number') setLongitude(existingHousehold.longitude);
+    }
+    if (!dirty.has('micro_env_tags') && Array.isArray(existingHousehold.micro_env_tags)) {
+      setMicroEnvTags(existingHousehold.micro_env_tags);
+    }
+    if (!dirty.has('floor_level') && existingHousehold.floor_level) {
+      setFloorLevel(existingHousehold.floor_level);
+    }
+    if (!dirty.has('has_exhaust') && typeof existingHousehold.has_exhaust === 'boolean') {
+      setHasExhaust(existingHousehold.has_exhaust);
+    }
+    if (!dirty.has('has_air_purifier') && typeof existingHousehold.has_air_purifier === 'boolean') {
+      setHasAirPurifier(existingHousehold.has_air_purifier);
+    }
+    if (!dirty.has('budget_tier') && existingHousehold.budget_tier) {
+      setBudgetTier(existingHousehold.budget_tier);
+    }
+    if (!dirty.has('family_members') && Array.isArray(existingHousehold.family_members)) {
+      setFamilyMembers(
+        existingHousehold.family_members.map((m: FamilyMemberForm) => ({
+          label: m.label,
+          age_group: m.age_group,
+          sensitivities: m.sensitivities || [],
+          primary_commute: m.primary_commute,
+          daily_distance_km: m.daily_distance_km,
+        }))
+      );
+    }
+    setPrefilled(true);
+  }, [existingHousehold, prefilled]);
+
   const toggleTag = (tag: string) => {
+    dirtyFieldsRef.current.add('micro_env_tags');
     setMicroEnvTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
   };
 
   const addFamilyMember = () => {
+    dirtyFieldsRef.current.add('family_members');
     setFamilyMembers((prev) => [
       ...prev,
       {
@@ -67,6 +169,7 @@ export const Onboarding: React.FC = () => {
   };
 
   const removeFamilyMember = (index: number) => {
+    dirtyFieldsRef.current.add('family_members');
     setFamilyMembers((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -75,6 +178,7 @@ export const Onboarding: React.FC = () => {
     field: K,
     value: FamilyMemberForm[K]
   ) => {
+    dirtyFieldsRef.current.add('family_members');
     setFamilyMembers((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
@@ -83,6 +187,7 @@ export const Onboarding: React.FC = () => {
   };
 
   const toggleSensitivity = (index: number, sensitivity: string) => {
+    dirtyFieldsRef.current.add('family_members');
     setFamilyMembers((prev) => {
       const copy = [...prev];
       const current = copy[index].sensitivities;
@@ -97,11 +202,13 @@ export const Onboarding: React.FC = () => {
     setSubmitting(true);
     setError('');
 
+    const resolvedCoords = await resolveCityCoordinates(city, latitude, longitude);
+
     const payload = {
-      city,
-      pin_code: pinCode,
-      latitude,
-      longitude,
+      city: city.trim() || 'Pune',
+      pin_code: pinCode.trim() || '411001',
+      latitude: resolvedCoords.lat,
+      longitude: resolvedCoords.lon,
       micro_env_tags: microEnvTags,
       floor_level: floorLevel,
       cooking_fuel: 'lpg',
@@ -116,6 +223,12 @@ export const Onboarding: React.FC = () => {
 
     try {
       await api.post('/household', payload);
+      await queryClient.invalidateQueries({ queryKey: ['household-profile'] });
+      await queryClient.invalidateQueries({ queryKey: ['live-aqi'] });
+      await queryClient.invalidateQueries({ queryKey: ['iaq-estimate'] });
+      await queryClient.invalidateQueries({ queryKey: ['daily-routine'] });
+      await queryClient.invalidateQueries({ queryKey: ['community-reports'] });
+      await queryClient.invalidateQueries({ queryKey: ['community-impact'] });
       navigate('/dashboard');
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -171,7 +284,19 @@ export const Onboarding: React.FC = () => {
                   <input
                     type="text"
                     value={city}
-                    onChange={(e) => setCity(e.target.value)}
+                    onChange={(e) => {
+                      const nextCity = e.target.value;
+                      dirtyFieldsRef.current.add('city');
+                      setCity(nextCity);
+                      const preset = INDIAN_CITY_COORDS[nextCity.trim().toLowerCase()];
+                      if (preset) {
+                        dirtyFieldsRef.current.add('coords');
+                        dirtyFieldsRef.current.add('pin_code');
+                        setLatitude(preset.lat);
+                        setLongitude(preset.lon);
+                        setPinCode(preset.pin);
+                      }
+                    }}
                     className="mt-1.5 block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#07080C] dark:border-white/15 rounded-xl text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                   />
                 </div>
@@ -183,7 +308,10 @@ export const Onboarding: React.FC = () => {
                     type="text"
                     maxLength={6}
                     value={pinCode}
-                    onChange={(e) => setPinCode(e.target.value)}
+                    onChange={(e) => {
+                      dirtyFieldsRef.current.add('pin_code');
+                      setPinCode(e.target.value);
+                    }}
                     className="mt-1.5 block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#07080C] dark:border-white/15 rounded-xl text-sm dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                   />
                 </div>
@@ -223,7 +351,10 @@ export const Onboarding: React.FC = () => {
                 </label>
                 <select
                   value={floorLevel}
-                  onChange={(e) => setFloorLevel(e.target.value)}
+                  onChange={(e) => {
+                    dirtyFieldsRef.current.add('floor_level');
+                    setFloorLevel(e.target.value);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#07080C] dark:border-white/15 rounded-xl text-sm dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                 >
                   <option value="ground">Ground Floor (Higher dust &amp; street PM)</option>
@@ -250,7 +381,14 @@ export const Onboarding: React.FC = () => {
                   Kitchen &amp; Indoor Sources
                 </label>
                 {[
-                  { checked: hasExhaust, set: setHasExhaust, label: 'Has working kitchen exhaust fan or chimney' },
+                  {
+                    checked: hasExhaust,
+                    set: (v: boolean) => {
+                      dirtyFieldsRef.current.add('has_exhaust');
+                      setHasExhaust(v);
+                    },
+                    label: 'Has working kitchen exhaust fan or chimney',
+                  },
                   { checked: usesIncense, set: setUsesIncense, label: 'Daily Agarbatti / Dhoop burning indoors' },
                   { checked: usesCoils, set: setUsesCoils, label: 'Mosquito coils burned at night in bedrooms' },
                 ].map((item, idx) => (
@@ -276,7 +414,10 @@ export const Onboarding: React.FC = () => {
                   </label>
                   <select
                     value={hasAirPurifier ? 'yes' : 'no'}
-                    onChange={(e) => setHasAirPurifier(e.target.value === 'yes')}
+                    onChange={(e) => {
+                      dirtyFieldsRef.current.add('has_air_purifier');
+                      setHasAirPurifier(e.target.value === 'yes');
+                    }}
                     className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#07080C] dark:border-white/15 rounded-xl text-sm dark:text-white"
                   >
                     <option value="no">No HEPA Purifier</option>
@@ -290,7 +431,10 @@ export const Onboarding: React.FC = () => {
                   </label>
                   <select
                     value={budgetTier}
-                    onChange={(e) => setBudgetTier(e.target.value)}
+                    onChange={(e) => {
+                      dirtyFieldsRef.current.add('budget_tier');
+                      setBudgetTier(e.target.value);
+                    }}
                     className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 text-slate-900 dark:bg-[#07080C] dark:border-white/15 rounded-xl text-sm dark:text-white"
                   >
                     <option value="free_diy">Free / Zero Cost DIY</option>
@@ -348,7 +492,7 @@ export const Onboarding: React.FC = () => {
                         placeholder="Label (e.g. Dad, Daughter)"
                         className="font-bold text-sm text-slate-950 dark:text-white bg-transparent border-b border-slate-300 dark:border-white/20 focus:border-teal-500 focus:outline-none px-1 py-0.5"
                       />
-                      {familyMembers.length > 1 && (
+                      {familyMembers.length > 0 && (
                         <button
                           type="button"
                           onClick={() => removeFamilyMember(idx)}

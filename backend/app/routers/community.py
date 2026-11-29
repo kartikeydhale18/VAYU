@@ -14,6 +14,7 @@ from backend.app.schemas.community import (
 from backend.app.services.community_service import (
     create_community_report,
     get_pin_collective_impact,
+    get_pin_spike_alert,
     get_recent_reports,
 )
 
@@ -84,3 +85,15 @@ async def read_community_impact(
         return CommunityImpactResponse(**summary)
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Community impact temporarily unavailable.") from exc
+
+
+@router.get("/alerts")
+async def read_community_spike_alert(
+    pin_code: str = Query(..., pattern=r"^\d{6}$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return 1-hour neighborhood burning/smog spike alert for a PIN code."""
+    try:
+        return await get_pin_spike_alert(db=db, pin_code=pin_code)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Community alerts temporarily unavailable.") from exc

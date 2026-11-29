@@ -66,9 +66,10 @@ async def create_or_update_household(
         db.add(household)
         await db.flush()
 
-    # If family members are supplied in payload, insert them
-    if payload.family_members:
-        # Replace or add family members
+    # Replace family members on update/create when supplied
+    if payload.family_members is not None:
+        household.family_members.clear()
+        await db.flush()
         for member_data in payload.family_members:
             member = FamilyMember(
                 household_id=household.id,

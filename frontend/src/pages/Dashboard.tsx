@@ -14,6 +14,9 @@ import RoutinesSection from '../components/RoutinesSection';
 import AlternativesBrowser from '../components/AlternativesBrowser';
 import CommunitySection from '../components/CommunitySection';
 import HighAQISafetyModal from '../components/HighAQISafetyModal';
+import GRAPAlertCard from '../components/GRAPAlertCard';
+import CheckMySkyCard from '../components/CheckMySkyCard';
+import ExposureTrendCard from '../components/ExposureTrendCard';
 import {
   Home,
   Sparkles,
@@ -70,6 +73,9 @@ export const Dashboard: React.FC = () => {
   const lon = isAuthenticated && household?.longitude ? household.longitude : selectedCity.lon;
   const displayCity = isAuthenticated && household?.city ? household.city : selectedCity.name;
   const displayPin = isAuthenticated && household?.pin_code ? household.pin_code : selectedCity.pin;
+  const householdVulns: string[] = Array.isArray(household?.family_members)
+    ? household.family_members.flatMap((m: { sensitivities?: string[] }) => m.sensitivities ?? [])
+    : [];
 
   const { data: aqiData, isLoading: aqiLoading } = useQuery({
     queryKey: ['live-aqi', lat, lon, demoSmog],
@@ -155,12 +161,17 @@ export const Dashboard: React.FC = () => {
                   <div className="h-6 w-80 rounded-lg bg-slate-100 dark:bg-white/[0.04] animate-pulse" />
                   <div className="h-4 w-64 rounded-lg bg-slate-100 dark:bg-white/[0.04] animate-pulse" />
                 </div>
-                <div className="p-3.5 rounded-lg bg-slate-900 dark:bg-black/50 border border-slate-800 dark:border-white/10 font-mono text-xs text-slate-400 inline-flex items-center gap-2">
-                  <span className="text-teal-400">$</span>
-                  <span>cd backend && uvicorn app.main:app --reload --port 8000</span>
-                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Live air-quality telemetry is temporarily unavailable. Check your connection or try again shortly.
+                </p>
               </div>
             )}
+
+            {aqiData && (
+              <GRAPAlertCard naqi={aqiData.cpcb_naqi} vulnerabilities={householdVulns} />
+            )}
+
+            <CheckMySkyCard lat={lat} lon={lon} city={displayCity} />
 
             <AQIComparisonGrid />
 
@@ -289,6 +300,8 @@ export const Dashboard: React.FC = () => {
               isAuthenticated={isAuthenticated}
               onPromptAuth={(reason) => setAuthModalReason(reason)}
             />
+
+            <ExposureTrendCard isAuthenticated={isAuthenticated} />
 
             <AlternativesBrowser />
           </div>

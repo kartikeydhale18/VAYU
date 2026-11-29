@@ -101,3 +101,27 @@ async def get_pin_collective_impact(db: AsyncSession, pin_code: str) -> Dict[str
         "total_actions": int(actions),
         "active_reports_6h": int(active_reports or 0),
     }
+
+
+async def get_pin_spike_alert(db: AsyncSession, pin_code: str) -> Dict[str, Any]:
+    """Trigger neighborhood window-seal alert when >=2 burning/smog reports occur within 1 hour."""
+    cutoff_1h = datetime.now(timezone.utc) - timedelta(hours=1)
+    res = await db.execute(
+        select(func.count(CommunityReport.id)).where(
+            CommunityReport.pin_code == pin_code,
+            CommunityReport.hazard_type.in_(["garbage_burning", "heavy_smog"]),
+            CommunityReport.created_at >= cutoff_1h,
+        )
+    )
+    count = int(res.scalar_one() or 0)
+    spike_active = count >= 2
+    return {
+        "pin_code": pin_code,
+        "spike_active": spike_active,
+        "recent_spike_count_1h": count,
+        "message": (
+            f"Neighborhood Alert: {count} smoke/burning reports in PIN {pin_code} in the last hour — close windows now."
+            if spike_active
+            else None
+        ),
+    }

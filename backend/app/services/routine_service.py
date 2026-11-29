@@ -444,3 +444,48 @@ async def get_weekly_impact(db: AsyncSession, household_id: str) -> Dict[str, An
         "cigarettes_avoided": round(float(cigs), 2),
         "total_actions": int(count),
     }
+
+
+async def get_thirty_day_trend(db: AsyncSession, household_id: str) -> Dict[str, Any]:
+    """Aggregate 30-day daily CO2, INR, cigarettes avoided, and action counts from ActionLog."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    res = await db.execute(
+        select(ActionLog)
+        .where(ActionLog.household_id == household_id, ActionLog.created_at >= cutoff)
+        .order_by(ActionLog.created_at.asc())
+    )
+    rows = res.scalars().all()
+    by_day: Dict[str, Dict[str, Any]] = {}
+    total_co2 = 0.0
+    total_inr = 0.0
+    total_cigs = 0.0
+
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    for row in rows:
+        day_str = (
+            row.created_at.astimezone(ist_tz).date().isoformat()
+            if row.created_at
+            else get_household_today().isoformat()
+        )
+        entry = by_day.setdefault(
+            day_str,
+            {"date": day_str, "co2_saved_kg": 0.0, "inr_saved": 0.0, "cigarettes_avoided": 0.0, "actions": 0},
+        )
+        co2 = float(row.co2_saved_kg or 0.0)
+        inr = float(row.inr_saved or 0.0)
+        cigs = float(row.cigarettes_avoided or 0.0)
+        entry["co2_saved_kg"] = round(entry["co2_saved_kg"] + co2, 2)
+        entry["inr_saved"] = round(entry["inr_saved"] + inr, 2)
+        entry["cigarettes_avoided"] = round(entry["cigarettes_avoided"] + cigs, 2)
+        entry["actions"] += 1
+        total_co2 += co2
+        total_inr += inr
+        total_cigs += cigs
+
+    return {
+        "days": list(by_day.values()),
+        "total_co2_saved_kg": round(total_co2, 2),
+        "total_inr_saved": round(total_inr, 2),
+        "total_cigarettes_avoided": round(total_cigs, 2),
+        "total_actions": len(rows),
+    }

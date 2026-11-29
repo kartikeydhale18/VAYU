@@ -88,6 +88,19 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
     (r) => Date.now() - new Date(r.created_at).getTime() < 6 * 60 * 60 * 1000
   );
 
+  const { data: spikeAlert } = useQuery<{
+    spike_active: boolean;
+    recent_spike_count_1h: number;
+    message: string | null;
+  }>({
+    queryKey: ['community-alerts', pinCode],
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const res = await api.get(`/community/alerts?pin_code=${pinCode}`);
+      return res.data;
+    },
+  });
+
   const reportMutation = useMutation({
     mutationFn: async () => {
       const submittedNote = landmarkNote.trim();
@@ -104,6 +117,7 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
       setSubmitMessage('Hazard report posted to your PIN code (visible for 6 hours).');
       queryClient.invalidateQueries({ queryKey: ['community-reports', submittedPin] });
       queryClient.invalidateQueries({ queryKey: ['community-impact', submittedPin] });
+      queryClient.invalidateQueries({ queryKey: ['community-alerts', submittedPin] });
     },
     onError: (err: unknown) => {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -123,6 +137,15 @@ export const CommunitySection: React.FC<CommunitySectionProps> = ({
 
   return (
     <div className="space-y-6">
+      {spikeAlert?.spike_active && spikeAlert.message && (
+        <div
+          role="alert"
+          className="p-4 rounded-2xl bg-red-50 border border-red-300 text-red-900 dark:bg-red-500/15 dark:border-red-500/40 dark:text-red-200 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
+        >
+          <Flame aria-hidden="true" className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
+          <span>{spikeAlert.message}</span>
+        </div>
+      )}
       {/* 7-Day Neighborhood Collective Impact */}
       <section className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#12151E] p-6 space-y-4 shadow-sm dark:shadow-none">
         <div>

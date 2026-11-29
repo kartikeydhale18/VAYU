@@ -50,6 +50,13 @@ class Settings(BaseSettings):
     OPEN_METEO_TIMEOUT_SECONDS: float = 5.0
     AQI_CACHE_TTL_MINUTES: int = 45
     DEMO_SMOG_ENABLED: bool = True
+
+    # Optional SMTP settings for 6:00 AM Daily Smog Briefing cron job
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
     
     model_config = SettingsConfigDict(
         env_file=str(_ENV_FILE),

@@ -18,6 +18,7 @@ from backend.app.services.routine_service import (
     find_safest_two_hour_window,
     get_household_today,
     get_or_create_daily_routine,
+    get_thirty_day_trend,
     get_weekly_impact,
     perform_task_action,
 )
@@ -100,6 +101,16 @@ async def read_weekly_impact(
     hh = await _get_household_or_404(current_user, db)
     summary = await get_weekly_impact(db=db, household_id=str(hh.id))
     return WeeklyImpactResponse(**summary)
+
+
+@router.get("/routines/trend")
+async def read_thirty_day_trend(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return 30-day daily CO2, INR, and cigarette-equivalent exposure savings trend."""
+    hh = await _get_household_or_404(current_user, db)
+    return await get_thirty_day_trend(db=db, household_id=str(hh.id))
 
 
 @router.get("/alternatives", response_model=List[AlternativeItem])
